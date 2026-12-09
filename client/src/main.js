@@ -1,0 +1,75 @@
+import { AudioEngine } from './audio.js';
+import { connect } from './net.js';
+import { Game } from './game.js';
+import { DEFAULT_CLIP_ID, getClip } from '../../shared/clip.js';
+
+const $ = (id) => document.getElementById(id);
+const params = new URLSearchParams(location.search);
+
+$('name').value = localStorage.getItem('dnl-name') || '';
+$('code').value = (params.get('room') || '').toUpperCase();
+if ($('code').value) $('joinBtn').classList.add('primary');
+
+const hud = {
+  toast(text, ms = 3500) {
+    const el = document.createElement('div');
+    el.className = 'toast';
+    el.textContent = text;
+    $('toasts').appendChild(el);
+    if (ms) setTimeout(() => el.remove(), ms);
+  },
+  update(game) {
+    const locked = game.controls.isLocked;
+    $('crosshair').hidden = !locked || game.renderer.xr.isPresenting;
+    const me = game.me;
+    const status = [
+      game.hasMic ? (game.voiceMuted ? '🔇 Mic muted' : '🎙 Mic on') : '⚠️ No microphone',
+      me?.character ? `You: ${game.charName(me.character)}` : '',
+      game.isHost ? '👑 Host' : '',
+      `${game.state.players.size}/8 in room`,
+    ].filter(Boolean).join(' · ');
+    if ($('hudStatus').textContent !== status) $('hudStatus').textContent = status;
+  },
+};
+
+async function start(code) {
+  const name = $('name').value.trim() || 'Player';
+  localStorage.setItem('dnl-name', name);
+  $('create').disabled = $('joinBtn').disabled = true;
+  $('joinError').textContent = '';
+  try {
+    // Must happen inside the click: audio + mic permissions need a user gesture.
+    const audio = new AudioEngine();
+    await audio.resume();
+    await audio.requestMic();
+    audio.soundtrack(getClip(DEFAULT_CLIP_ID)); // pre-render in the background
+
+    const room = await connect({ name, code });
+    history.replaceState(null, '', `?room=${room.roomId}`);
+    $('join').remove();
+    $('hud').hidden = false;
+    $('hudRoom').textContent = `Room ${room.roomId}`;
+    $('copyLink').onclick = async () => {
+      await navigator.clipboard?.writeText(location.href).catch(() => {});
+      hud.toast('Invite link copied!');
+    };
+    const game = new Game({ room, audio, hud });
+    window.__game = game; // handy for debugging
+    hud.toast(audio.mic ? 'Welcome to the studio! Click to look around.' : 'No microphone: you can watch, but not record or talk.', 5000);
+  } catch (e) {
+    console.error(e);
+    const msg = String(e?.message || e);
+    $('joinError').textContent = /not found|invalid|locked|full/i.test(msg)
+      ? 'That room doesn’t exist or is full.'
+      : `Couldn’t connect: ${msg}`;
+    $('create').disabled = $('joinBtn').disabled = false;
+  }
+}
+
+$('create').onclick = () => start(null);
+$('joinBtn').onclick = () => {
+  const code = $('code').value.trim().toUpperCase();
+  if (!/^[A-Z]{4}$/.test(code)) { $('joinError').textContent = 'Room codes are 4 letters.'; return; }
+  start(code);
+};
+$('code').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('joinBtn').click(); });

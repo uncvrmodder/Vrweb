@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Dub Night Live</title>
+  <link rel="stylesheet" href="./src/style.css" />
+</head>
+<body>
+  <div id="join">
+    <div class="card">
+      <h1>DUB NIGHT <span>LIVE</span></h1>
+      <p class="tag">Step into the studio. Voice the characters. Premiere it together.</p>
+      <label>Your name <input id="name" maxlength="16" autocomplete="nickname" placeholder="e.g. Sam" /></label>
+      <button id="create" class="primary">Create a room</button>
+      <div class="or">or join with a code</div>
+      <div class="row">
+        <input id="code" maxlength="4" placeholder="ABCD" autocapitalize="characters" />
+        <button id="joinBtn">Join</button>
+      </div>
+      <p id="joinError" class="error"></p>
+      <p class="small">Uses your microphone for voice chat and recording. Headphones recommended.<br />Works on desktop and Meta Quest (press <b>Enter VR</b> once inside).</p>
+    </div>
+  </div>
+
+  <div id="hud" hidden>
+    <div class="box">
+      <div><b id="hudRoom"></b> <button id="copyLink">Copy invite link</button></div>
+      <div id="hudStatus" class="small"></div>
+      <div id="hudHint" class="small">Click to look around · WASD move · click screens · 1–4 react · M mute</div>
+    </div>
+  </div>
+  <div id="crosshair" hidden></div>
+  <div id="toasts"></div>
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>

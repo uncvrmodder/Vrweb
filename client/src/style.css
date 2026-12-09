@@ -1,0 +1,28 @@
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: #0b0816; color: #fff; font-family: system-ui, -apple-system, Segoe UI, sans-serif; overflow: hidden; }
+canvas { display: block; }
+
+#join { position: fixed; inset: 0; display: grid; place-items: center; background: radial-gradient(circle at 50% 30%, #3a1450, #0b0816 70%); z-index: 10; }
+.card { width: min(420px, 92vw); padding: 32px; background: rgba(20, 16, 36, 0.92); border: 1px solid #3a2f5a; border-radius: 20px; box-shadow: 0 20px 60px rgba(0,0,0,.5); }
+h1 { margin: 0 0 6px; font-family: Georgia, serif; letter-spacing: 1px; color: #ffd23f; }
+h1 span { color: #ff2a45; }
+.tag { margin: 0 0 20px; color: #bbb; }
+label { display: block; font-size: 14px; color: #ccc; margin-bottom: 14px; }
+input { width: 100%; margin-top: 6px; padding: 12px 14px; font-size: 18px; border-radius: 10px; border: 1px solid #4a3f6a; background: #0f0c1c; color: #fff; }
+#code { text-transform: uppercase; letter-spacing: 6px; font-weight: bold; margin-top: 0; }
+button { cursor: pointer; padding: 12px 18px; font-size: 16px; font-weight: 700; border-radius: 10px; border: 0; background: #3a2f5a; color: #fff; }
+button.primary { width: 100%; background: #ff2a45; font-size: 18px; }
+button:disabled { opacity: .5; cursor: wait; }
+.row { display: flex; gap: 10px; }
+.or { text-align: center; color: #888; margin: 16px 0 10px; font-size: 14px; }
+.error { color: #ff7a7a; min-height: 1.2em; }
+.small { font-size: 13px; color: #aaa; }
+
+#hud { position: fixed; top: 12px; left: 12px; z-index: 5; pointer-events: none; }
+#hud .box { pointer-events: auto; background: rgba(10, 8, 20, 0.7); padding: 10px 14px; border-radius: 12px; display: grid; gap: 4px; }
+#hud button { padding: 4px 10px; font-size: 13px; margin-left: 8px; }
+#crosshair { position: fixed; left: 50%; top: 50%; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; border: 2px solid #ffd23f; z-index: 5; pointer-events: none; }
+#toasts { position: fixed; bottom: 80px; left: 50%; transform: translateX(-50%); display: grid; gap: 8px; z-index: 6; pointer-events: none; }
+.toast { background: rgba(20, 16, 36, 0.92); border: 1px solid #ffd23f; padding: 10px 18px; border-radius: 999px; font-weight: 600; animation: pop .25s ease-out; }
+@keyframes pop { from { transform: translateY(10px); opacity: 0; } }
+#vr-button { z-index: 7; }

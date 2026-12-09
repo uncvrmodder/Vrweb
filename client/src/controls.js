@@ -1,0 +1,214 @@
+// Desktop (WASD + mouse look + click) and VR (Quest controllers: left stick
+// move, right stick snap-turn, trigger to press screens, A/B/X/Y reactions).
+import * as THREE from 'three';
+import { XRControllerModelFactory } from 'three/examples/jsm/webxr/XRControllerModelFactory.js';
+import { BOUNDS } from './studio.js';
+
+const SPEED = 2.4; // m/s
+const EYE = 1.6;
+
+export class Controls {
+  constructor({ renderer, camera, scene, dom }) {
+    this.renderer = renderer;
+    this.camera = camera;
+    this.dom = dom;
+    this.rig = new THREE.Group(); // moved around the studio; camera is a child
+    this.rig.add(camera);
+    scene.add(this.rig);
+    camera.position.set(0, EYE, 0);
+    this.yaw = 0;
+    this.pitch = 0;
+    this.keys = new Set();
+    this.targets = []; // meshes with userData.panel
+    this.onReact = null; // (index 0..3)
+    this.onToggleMute = null;
+    this.raycaster = new THREE.Raycaster();
+    this.snapLatch = false;
+    this.locked = false;
+    this.buttonLatch = new Map();
+
+    // ---- desktop ----
+    addEventListener('keydown', (e) => {
+      if (e.target instanceof HTMLInputElement) return;
+      this.keys.add(e.code);
+      if (/^Digit[1-4]$/.test(e.code)) this.onReact?.(Number(e.code.slice(5)) - 1);
+      if (e.code === 'KeyM') this.onToggleMute?.();
+    });
+    addEventListener('keyup', (e) => this.keys.delete(e.code));
+    addEventListener('blur', () => this.keys.clear());
+    dom.addEventListener('click', () => {
+      if (this.renderer.xr.isPresenting) return;
+      if (!this.locked) { dom.requestPointerLock?.(); return; }
+      this.pressFrom(this.centerRay());
+    });
+    document.addEventListener('pointerlockchange', () => { this.locked = document.pointerLockElement === dom; });
+    document.addEventListener('mousemove', (e) => {
+      if (!this.locked) return;
+      this.yaw -= e.movementX * 0.0023;
+      this.pitch = THREE.MathUtils.clamp(this.pitch - e.movementY * 0.0023, -1.4, 1.4);
+    });
+
+    // ---- VR controllers ----
+    const factory = new XRControllerModelFactory();
+    this.controllers = [0, 1].map((i) => {
+      const c = renderer.xr.getController(i);
+      const line = new THREE.Line(
+        new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0, -1)]),
+        new THREE.LineBasicMaterial({ color: '#ffd23f', transparent: true, opacity: 0.8 }),
+      );
+      line.scale.z = 5;
+      c.add(line);
+      c.userData.line = line;
+      c.addEventListener('selectstart', () => this.pressFrom(this.controllerRay(c)));
+      c.addEventListener('connected', (e) => { c.userData.handedness = e.data.handedness; });
+      this.rig.add(c);
+      const grip = renderer.xr.getControllerGrip(i);
+      grip.add(factory.createControllerModel(grip));
+      this.rig.add(grip);
+      return c;
+    });
+  }
+
+  setTargets(meshes) { this.targets = meshes; }
+
+  /** Teleport so the player stands at (x, z) looking toward (lookX, lookZ). */
+  placeAt(x, z, lookX = 0, lookZ = -9) {
+    this.rig.position.set(x, 0, z);
+    this.yaw = Math.atan2(-(lookX - x), -(lookZ - z));
+    this.pitch = 0;
+    if (this.renderer.xr.isPresenting) {
+      // In VR the headset owns rotation; rotate the rig so the player faces the target.
+      const camYaw = this.headYaw() - this.rig.rotation.y;
+      this.rig.rotation.y = this.yaw - camYaw;
+    } else {
+      this.rig.rotation.y = 0;
+    }
+  }
+
+  centerRay() {
+    this.raycaster.setFromCamera(new THREE.Vector2(0, 0), this.camera);
+    return this.raycaster.ray.clone();
+  }
+
+  controllerRay(c) {
+    const m = new THREE.Matrix4().identity().extractRotation(c.matrixWorld);
+    const origin = new THREE.Vector3().setFromMatrixPosition(c.matrixWorld);
+    const dir = new THREE.Vector3(0, 0, -1).applyMatrix4(m);
+    return new THREE.Ray(origin, dir);
+  }
+
+  hit(ray) {
+    this.raycaster.ray.copy(ray);
+    this.raycaster.far = 20;
+    const h = this.raycaster.intersectObjects(this.targets, false)[0];
+    if (!h || !h.uv) return null;
+    const panel = h.object.userData.panel;
+    return { panel, id: panel.hitTest(h.uv), distance: h.distance };
+  }
+
+  pressFrom(ray) {
+    const h = this.hit(ray);
+    if (h?.id) h.panel.onClick?.(h.id);
+  }
+
+  headYaw() {
+    const d = new THREE.Vector3();
+    this.camera.getWorldDirection(d);
+    return Math.atan2(-d.x, -d.z);
+  }
+
+  headPitch() {
+    const d = new THREE.Vector3();
+    this.camera.getWorldDirection(d);
+    return Math.asin(THREE.MathUtils.clamp(d.y, -1, 1));
+  }
+
+  /** World-space head position. */
+  headPosition(v = new THREE.Vector3()) {
+    return this.camera.getWorldPosition(v);
+  }
+
+  handPositions() {
+    if (!this.renderer.xr.isPresenting) return null;
+    const out = {};
+    for (const c of this.controllers) {
+      const p = new THREE.Vector3().setFromMatrixPosition(c.matrixWorld);
+      out[c.userData.handedness === 'left' ? 'l' : 'r'] = p;
+    }
+    return out.l && out.r ? out : null;
+  }
+
+  update(dt) {
+    const xr = this.renderer.xr.isPresenting;
+    const move = new THREE.Vector2();
+
+    if (xr) {
+      const session = this.renderer.xr.getSession();
+      for (const src of session?.inputSources || []) {
+        const gp = src.gamepad;
+        if (!gp) continue;
+        const ax = gp.axes.length >= 4 ? [gp.axes[2], gp.axes[3]] : [gp.axes[0] || 0, gp.axes[1] || 0];
+        if (src.handedness === 'left') {
+          move.set(ax[0], -ax[1]);
+        } else if (src.handedness === 'right') {
+          if (Math.abs(ax[0]) > 0.7 && !this.snapLatch) {
+            this.snapLatch = true;
+            this.snapTurn(ax[0] > 0 ? -Math.PI / 4 : Math.PI / 4);
+          } else if (Math.abs(ax[0]) < 0.3) this.snapLatch = false;
+        }
+        // A/B (right) and X/Y (left) are buttons 4 and 5 on Quest controllers
+        [4, 5].forEach((bi) => {
+          const key = `${src.handedness}${bi}`;
+          const pressed = !!gp.buttons[bi]?.pressed;
+          if (pressed && !this.buttonLatch.get(key)) this.onReact?.((src.handedness === 'right' ? 0 : 2) + (bi - 4));
+          this.buttonLatch.set(key, pressed);
+        });
+      }
+      if (move.length() < 0.15) move.set(0, 0);
+    } else {
+      if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) move.y += 1;
+      if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) move.y -= 1;
+      if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) move.x -= 1;
+      if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) move.x += 1;
+      if (move.length() > 1) move.normalize();
+      this.rig.rotation.y = 0;
+      this.camera.position.set(0, EYE, 0);
+      this.camera.rotation.set(this.pitch, this.yaw, 0, 'YXZ');
+    }
+
+    if (move.lengthSq() > 0) {
+      const yaw = this.headYaw();
+      const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
+      const rx = Math.cos(yaw), rz = -Math.sin(yaw);
+      this.rig.position.x += (fx * move.y + rx * move.x) * SPEED * dt;
+      this.rig.position.z += (fz * move.y + rz * move.x) * SPEED * dt;
+    }
+    // keep the head inside the studio
+    const head = this.headPosition();
+    const cx = THREE.MathUtils.clamp(head.x, BOUNDS.minX, BOUNDS.maxX) - head.x;
+    const cz = THREE.MathUtils.clamp(head.z, BOUNDS.minZ, BOUNDS.maxZ) - head.z;
+    this.rig.position.x += cx;
+    this.rig.position.z += cz;
+
+    // hover feedback
+    for (const t of this.targets) t.userData.panel.setHover(null);
+    const rays = xr ? this.controllers.map((c) => [c, this.controllerRay(c)]) : [[null, this.centerRay()]];
+    for (const [c, ray] of rays) {
+      const h = this.hit(ray);
+      if (h) h.panel.setHover(h.id);
+      if (c) c.userData.line.scale.z = h ? h.distance : 5;
+    }
+  }
+
+  snapTurn(angle) {
+    // rotate the rig around the head so the player doesn't swing sideways
+    const head = this.headPosition();
+    this.rig.position.sub(head);
+    this.rig.position.applyAxisAngle(new THREE.Vector3(0, 1, 0), angle);
+    this.rig.position.add(head);
+    this.rig.rotation.y += angle;
+  }
+
+  /** Is the desktop pointer captured (for the HUD hint)? */
+  get isLocked() { return this.locked; }
+}
