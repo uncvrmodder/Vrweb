@@ -45,14 +45,13 @@ export function createServer() {
       });
 
       app.post(
-        '/api/recordings/:code/:character',
+        '/api/recordings/:code',
         express.raw({ type: () => true, limit: '8mb' }),
         (req, res) => {
           const room = roomsByCode.get(req.params.code);
           if (!room) return res.status(404).json({ error: 'Room not found' });
           const err = room.acceptRecording(
             String(req.query.session || ''),
-            req.params.character,
             Number(req.query.offset),
             req.body,
             req.headers['content-type'],
@@ -62,8 +61,8 @@ export function createServer() {
         },
       );
 
-      app.get('/api/recordings/:code/:character', (req, res) => {
-        const audio = roomsByCode.get(req.params.code)?.getAudio(req.params.character);
+      app.get('/api/recordings/:code/:session', (req, res) => {
+        const audio = roomsByCode.get(req.params.code)?.getAudio(req.params.session);
         if (!audio) return res.sendStatus(404);
         res.setHeader('Content-Type', audio.mime);
         res.setHeader('Cache-Control', 'private, max-age=3600');
@@ -72,6 +71,7 @@ export function createServer() {
 
       // Serve the built client when it exists (single-server deploys).
       if (fs.existsSync(DIST)) {
+        app.use('/clips', express.static(path.join(DIST, 'clips'), { maxAge: '7d' }));
         app.use(express.static(DIST));
       }
     },

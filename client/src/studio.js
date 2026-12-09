@@ -1,10 +1,9 @@
 // The late-night TV studio, built from primitives (no asset downloads, so it
 // loads instantly on Quest). Swap pieces for GLB models later via GLTFLoader.
 import * as THREE from 'three';
-import { CLIP_W, CLIP_H } from './clipRenderer.js';
 
 export const BOUNDS = { minX: -11, maxX: 11, minZ: -8.2, maxZ: 8.5 };
-export const SCREEN = { y: 4.1, z: -8.85, w: 8.6, h: 8.6 * (CLIP_H / CLIP_W) };
+export const SCREEN = { y: 4.1, z: -8.85, w: 8.6, h: 8.6 * (9 / 16) };
 
 // Audience spots in front of the big screen (two rows of four).
 export const SEATS = [-3.3, -1.1, 1.1, 3.3].flatMap((x) => [{ x, z: 1.2 }]).concat(
@@ -17,8 +16,15 @@ export const CONSOLES = [
   { x: 4.4, z: -2.4, ry: -Math.atan2(4.4, 4.4) * 0.75 },
 ];
 
+// Lambert is much cheaper than PBR on standalone headsets.
+const matCache = new Map();
 function mat(color, opts = {}) {
-  return new THREE.MeshStandardMaterial({ color, roughness: 0.7, metalness: 0.05, ...opts });
+  const key = color + JSON.stringify(opts);
+  if (!matCache.has(key)) {
+    const { emissive } = opts;
+    matCache.set(key, new THREE.MeshLambertMaterial({ color, ...(emissive ? { emissive } : {}) }));
+  }
+  return matCache.get(key);
 }
 
 function skylineTexture() {
@@ -57,7 +63,7 @@ function signTexture(text, color) {
   return t;
 }
 
-export function buildStudio(scene, clipCanvas) {
+export function buildStudio(scene) {
   scene.background = new THREE.Color('#0b0816');
   scene.fog = new THREE.Fog('#0b0816', 18, 40);
 
@@ -117,15 +123,10 @@ export function buildStudio(scene, clipCanvas) {
   const frame = new THREE.Mesh(new THREE.BoxGeometry(SCREEN.w + 0.4, SCREEN.h + 0.4, 0.2), mat('#0a0a0f', { metalness: 0.6, roughness: 0.3 }));
   frame.position.set(0, SCREEN.y, SCREEN.z - 0.1);
   room.add(frame);
-  const screenTex = new THREE.CanvasTexture(clipCanvas);
-  screenTex.colorSpace = THREE.SRGBColorSpace;
-  screenTex.anisotropy = 8;
-  const screen = new THREE.Mesh(new THREE.PlaneGeometry(SCREEN.w, SCREEN.h), new THREE.MeshBasicMaterial({ map: screenTex, toneMapped: false }));
-  screen.position.set(0, SCREEN.y, SCREEN.z + 0.01);
-  room.add(screen);
-  // screen glow onto the room
-  const glow = new THREE.PointLight('#8fb0ff', 6, 14, 1.6);
-  glow.position.set(0, SCREEN.y, SCREEN.z + 2);
+  // soft glow on the floor in front of the screen (unlit, no real light)
+  const glow = new THREE.Mesh(new THREE.CircleGeometry(4, 32), new THREE.MeshBasicMaterial({ color: '#5a6cff', transparent: true, opacity: 0.12, depthWrite: false }));
+  glow.rotation.x = -Math.PI / 2;
+  glow.position.set(0, 0.51, -6.5);
   room.add(glow);
 
   // skyline backdrops either side of the screen
@@ -191,32 +192,24 @@ export function buildStudio(scene, clipCanvas) {
   const truss = new THREE.Mesh(new THREE.BoxGeometry(16, 0.2, 0.2), mat('#555', { metalness: 0.8, roughness: 0.3 }));
   truss.position.set(0, 7.2, -3.5);
   room.add(truss);
-  const coneMat = new THREE.MeshBasicMaterial({ color: '#fff3c4', transparent: true, opacity: 0.035, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending });
-  const spots = [];
-  [-6, -2, 2, 6].forEach((x, i) => {
-    const can = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.25, 0.4, 12), mat('#222', { metalness: 0.7 }));
+  // Light fixtures are just glowing cans: real spotlights cost too much on Quest.
+  const lens = new THREE.MeshBasicMaterial({ color: '#fff3c4' });
+  [-6, -2, 2, 6].forEach((x) => {
+    const can = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.25, 0.4, 10), mat('#222'));
     can.position.set(x, 6.9, -3.5);
-    room.add(can);
-    const cone = new THREE.Mesh(new THREE.ConeGeometry(1.4, 6.6, 24, 1, true), coneMat);
-    cone.position.set(x, 3.6, -3.5);
-    room.add(cone);
-    const sl = new THREE.SpotLight(i % 2 ? '#ff9ad5' : '#9ad5ff', 25, 14, 0.45, 0.6, 1.4);
-    sl.position.set(x, 6.8, -3.5);
-    sl.target.position.set(x * 0.6, 0.5, -6.5);
-    room.add(sl, sl.target);
-    spots.push({ cone, light: sl, x });
+    const l = new THREE.Mesh(new THREE.CircleGeometry(0.2, 12), lens);
+    l.rotation.x = Math.PI / 2;
+    l.position.set(x, 6.69, -3.5);
+    room.add(can, l);
   });
+  // stage wash, painted on (no light)
+  const wash = new THREE.Mesh(new THREE.PlaneGeometry(15, 3.6), new THREE.MeshBasicMaterial({ color: '#ff9ad5', transparent: true, opacity: 0.07, depthWrite: false }));
+  wash.rotation.x = -Math.PI / 2;
+  wash.position.set(0, 0.505, -6.9);
+  room.add(wash);
 
   return {
-    screen,
-    screenTex,
     tick(t) {
-      spots.forEach((s, i) => {
-        const sway = Math.sin(t * 0.4 + i) * 0.25;
-        s.cone.rotation.z = sway;
-        s.cone.position.x = s.x + Math.sin(sway) * 3.3;
-        s.light.target.position.x = s.x * 0.6 + sway * 4;
-      });
       onAir.material.color.setScalar(0.75 + 0.25 * Math.sin(t * 3));
     },
   };

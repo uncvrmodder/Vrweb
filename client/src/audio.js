@@ -1,7 +1,6 @@
-// Audio engine: one AudioContext for everything (voice chat, soundtrack,
-// recording, premiere playback) so all timing shares a single clock.
+// Audio engine: one AudioContext for everything (voice chat, recording,
+// premiere playback) so all timing shares a single clock.
 import * as THREE from 'three';
-import { renderSoundtrack } from './soundtrack.js';
 
 const WORKLET = `
 class Capture extends AudioWorkletProcessor {
@@ -19,9 +18,8 @@ export class AudioEngine {
   constructor() {
     this.ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'interactive' });
     THREE.AudioContext.setContext(this.ctx);
-    this.mic = null; // MediaStream
-    this.soundtracks = new Map(); // clipId -> Promise<AudioBuffer>
-    this.playing = new Set(); // scheduled source nodes
+    this.mic = null;
+    this.playing = new Set();
     this.out = this.ctx.createGain();
     this.out.connect(this.ctx.destination);
     this.workletReady = null;
@@ -31,7 +29,7 @@ export class AudioEngine {
     if (this.ctx.state !== 'running') await this.ctx.resume();
   }
 
-  /** Output latency estimate in seconds (what you hear lags ctx.currentTime). */
+  /** What you hear lags ctx.currentTime by about this much (seconds). */
   get outputLatency() {
     return (this.ctx.outputLatency || 0) + (this.ctx.baseLatency || 0);
   }
@@ -47,11 +45,6 @@ export class AudioEngine {
       this.mic = null;
     }
     return this.mic;
-  }
-
-  soundtrack(clip) {
-    if (!this.soundtracks.has(clip.id)) this.soundtracks.set(clip.id, renderSoundtrack(clip.duration));
-    return this.soundtracks.get(clip.id);
   }
 
   /** Start `buffer` so its sample 0 plays at ctx time `when` (may be in the past). */
@@ -75,12 +68,11 @@ export class AudioEngine {
     this.playing.clear();
   }
 
-  async decode(arrayBuffer) {
+  decode(arrayBuffer) {
     return this.ctx.decodeAudioData(arrayBuffer);
   }
 
-  // ---- sample-accurate microphone capture ---------------------------------
-
+  /** Sample-accurate microphone capture on the AudioContext clock. */
   async startCapture() {
     if (!this.mic) throw new Error('No microphone');
     if (!this.workletReady) {
@@ -91,7 +83,7 @@ export class AudioEngine {
     const src = this.ctx.createMediaStreamSource(this.mic);
     const node = new AudioWorkletNode(this.ctx, 'dnl-capture', { numberOfInputs: 1, numberOfOutputs: 1, channelCount: 1, channelCountMode: 'explicit' });
     const sink = this.ctx.createGain();
-    sink.gain.value = 0; // keep the node pulled by the graph without hearing yourself
+    sink.gain.value = 0; // keeps the node running without hearing yourself
     src.connect(node).connect(sink).connect(this.ctx.destination);
     const chunks = [];
     let firstFrame = null;
@@ -101,9 +93,6 @@ export class AudioEngine {
     };
     const sr = this.ctx.sampleRate;
     return {
-      /** ctx time (s) of the first captured sample */
-      get startTime() { return firstFrame === null ? null : firstFrame / sr; },
-      get seconds() { return chunks.length * 128 / sr; },
       level() {
         const c = chunks[chunks.length - 1];
         if (!c) return 0;
@@ -111,7 +100,7 @@ export class AudioEngine {
         for (let i = 0; i < c.length; i++) m = Math.max(m, Math.abs(c[i]));
         return m;
       },
-      stop: () => {
+      stop() {
         node.port.postMessage('stop');
         src.disconnect(); node.disconnect(); sink.disconnect();
         return { chunks, sampleRate: sr, startTime: firstFrame === null ? null : firstFrame / sr };
@@ -120,14 +109,40 @@ export class AudioEngine {
   }
 }
 
-/** Float32 chunks -> 16-bit mono WAV, resampled to `outRate` to keep uploads small. */
-export function encodeWav(chunks, inRate, outRate = 24000) {
+/**
+ * Keep only the audio inside `windows` (clip-time ranges), trim to them and
+ * encode a small 16 kHz mono WAV.
+ *  zeroAt: clip time of capture sample 0 (seconds)
+ * Returns { blob, offset } where offset is the clip time of the WAV's first sample.
+ */
+export function gateAndEncode(chunks, inRate, zeroAt, windows, { pad = 0.25, outRate = 16000 } = {}) {
   const total = chunks.reduce((n, c) => n + c.length, 0);
-  const ratio = inRate / outRate;
-  const outLen = Math.floor(total / ratio);
   const flat = new Float32Array(total);
   let o = 0;
   for (const c of chunks) { flat.set(c, o); o += c.length; }
+
+  const lo = Math.max(zeroAt, Math.min(...windows.map((w) => w.start)) - pad);
+  const hi = Math.min(zeroAt + total / inRate, Math.max(...windows.map((w) => w.end)) + pad);
+  const outLen = Math.max(1, Math.floor((hi - lo) * outRate));
+  const out = new Float32Array(outLen);
+  const fade = 0.05;
+  const ratio = inRate / outRate;
+  for (let i = 0; i < outLen; i++) {
+    const t = lo + i / outRate; // clip time of this output sample
+    let gain = 0;
+    for (const w of windows) {
+      const a = w.start - pad, b = w.end + pad;
+      if (t >= a && t <= b) gain = Math.max(gain, Math.min(1, (t - a) / fade, (b - t) / fade));
+    }
+    if (!gain) continue;
+    // box-filter decimation (cheap anti-aliasing)
+    const p = (t - zeroAt) * inRate;
+    const i0 = Math.floor(p), n = Math.max(1, Math.floor(ratio));
+    let s = 0;
+    for (let k = 0; k < n; k++) s += flat[i0 + k] || 0;
+    out[i] = (s / n) * gain;
+  }
+
   const buf = new ArrayBuffer(44 + outLen * 2);
   const v = new DataView(buf);
   const str = (off, s) => { for (let i = 0; i < s.length; i++) v.setUint8(off + i, s.charCodeAt(i)); };
@@ -135,11 +150,6 @@ export function encodeWav(chunks, inRate, outRate = 24000) {
   str(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
   v.setUint32(24, outRate, true); v.setUint32(28, outRate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
   str(36, 'data'); v.setUint32(40, outLen * 2, true);
-  for (let i = 0; i < outLen; i++) {
-    // linear interpolation resample
-    const p = i * ratio, i0 = Math.floor(p), k = p - i0;
-    const s = flat[i0] * (1 - k) + (flat[i0 + 1] ?? flat[i0]) * k;
-    v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, s)) * 0x7fff, true);
-  }
-  return new Blob([buf], { type: 'audio/wav' });
+  for (let i = 0; i < outLen; i++) v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, out[i])) * 0x7fff, true);
+  return { blob: new Blob([buf], { type: 'audio/wav' }), offset: lo };
 }

@@ -1,7 +1,6 @@
 import { AudioEngine } from './audio.js';
 import { connect } from './net.js';
 import { Game } from './game.js';
-import { DEFAULT_CLIP_ID, getClip } from '../../shared/clip.js';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -9,6 +8,12 @@ const params = new URLSearchParams(location.search);
 $('name').value = localStorage.getItem('dnl-name') || '';
 $('code').value = (params.get('room') || '').toUpperCase();
 if ($('code').value) $('joinBtn').classList.add('primary');
+
+let size = Number(localStorage.getItem('dnl-size')) || 4;
+const sizeButtons = [...document.querySelectorAll('#sizes button')];
+const showSize = () => sizeButtons.forEach((b) => b.classList.toggle('on', Number(b.dataset.n) === size));
+sizeButtons.forEach((b) => { b.onclick = () => { size = Number(b.dataset.n); localStorage.setItem('dnl-size', size); showSize(); }; });
+showSize();
 
 const hud = {
   toast(text, ms = 3500) {
@@ -24,9 +29,9 @@ const hud = {
     const me = game.me;
     const status = [
       game.hasMic ? (game.voiceMuted ? '🔇 Mic muted' : '🎙 Mic on') : '⚠️ No microphone',
-      me?.character ? `You: ${game.charName(me.character)}` : '',
+      game.partsOf(game.myId).length ? `Your parts: ${game.partsOf(game.myId).length}` : '',
       game.isHost ? '👑 Host' : '',
-      `${game.state.players.size}/8 in room`,
+      `${game.state.players.size}/${game.state.maxPlayers} joined`,
     ].filter(Boolean).join(' · ');
     if ($('hudStatus').textContent !== status) $('hudStatus').textContent = status;
   },
@@ -42,9 +47,8 @@ async function start(code) {
     const audio = new AudioEngine();
     await audio.resume();
     await audio.requestMic();
-    audio.soundtrack(getClip(DEFAULT_CLIP_ID)); // pre-render in the background
 
-    const room = await connect({ name, code });
+    const room = await connect({ name, code, size });
     history.replaceState(null, '', `?room=${room.roomId}`);
     $('join').remove();
     $('hud').hidden = false;

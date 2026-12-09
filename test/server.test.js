@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Client } from '@colyseus/sdk';
 import { createServer } from '../server/index.js';
+import { getClip, partAt, rolesOf } from '../shared/clip.js';
 
 const PORT = 25670 + Math.floor(Math.random() * 100);
 const BASE = `http://localhost:${PORT}`;
@@ -16,6 +17,8 @@ async function until(fn, ms = 3000) {
   }
   throw new Error('timed out waiting for condition');
 }
+const upload = (code, session, offset = 1.5, body = new Uint8Array(2000).fill(1)) =>
+  fetch(`${BASE}/api/recordings/${code}?session=${session}&offset=${offset}`, { method: 'POST', body, headers: { 'content-type': 'audio/wav' } });
 
 test.before(async () => {
   server = createServer();
@@ -25,55 +28,82 @@ test.after(async () => {
   await server.gracefullyShutdown(false);
 });
 
-test('full round: code join, casting rules, recording upload, premiere', async () => {
-  const client = new Client(BASE);
-  const host = await client.create('dub', { name: 'Hosty' });
+test('clip parts cover the clip in order, two voices each', () => {
+  const clip = getClip('bloopers');
+  let t = 0;
+  for (const p of clip.parts) {
+    assert.equal(p.start, t);
+    assert.ok(p.end > p.start);
+    t = p.end;
+  }
+  assert.equal(t, clip.duration);
+  assert.equal(partAt(clip, 20).id, 'p5');
+  assert.equal(partAt(clip, 99), null);
+  assert.equal(rolesOf(clip).length, 14, 'two voices per scene');
+});
+
+test('full round: codes, casting, auto-assign, show uploads, premiere', async () => {
+  const host = await new Client(BASE).create('dub', { name: 'Hosty' });
   const code = host.roomId;
   assert.match(code, /^[A-Z]{4}$/);
 
   const guest = await new Client(BASE).joinById(code, { name: 'Guesty' });
   await until(() => host.state.players?.size === 2);
   assert.equal(host.state.hostId, host.sessionId);
-  assert.notEqual(host.state.players.get(host.sessionId).color, host.state.players.get(guest.sessionId).color);
+  const [hp, gp] = [host.state.players.get(host.sessionId), host.state.players.get(guest.sessionId)];
+  assert.notEqual(hp.look, gp.look);
+  assert.notEqual(hp.color, gp.color);
 
   // Only the host can choose the clip.
-  guest.send('chooseClip', { clipId: 'midnight-snack' });
+  guest.send('chooseClip', { clipId: 'bloopers' });
   await wait(150);
   assert.equal(host.state.phase, 'lobby');
-  host.send('chooseClip', { clipId: 'midnight-snack' });
+  host.send('chooseClip', { clipId: 'bloopers' });
   await until(() => host.state.phase === 'casting');
 
-  // One player per character.
-  host.send('claim', { character: 'gus' });
-  await until(() => host.state.players.get(host.sessionId).character === 'gus');
-  guest.send('claim', { character: 'gus' });
+  // One player per role; two voices of a scene must be different players;
+  // claiming again releases.
+  host.send('claim', { role: 'p7:1' });
+  await until(() => host.state.cast.get('p7:1') === host.sessionId);
+  guest.send('claim', { role: 'p7:1' });
   await wait(150);
-  assert.equal(host.state.players.get(guest.sessionId).character, '');
-  guest.send('claim', { character: 'chip' });
-  await until(() => host.state.players.get(guest.sessionId).character === 'chip');
+  assert.equal(host.state.cast.get('p7:1'), host.sessionId);
+  host.send('claim', { role: 'p7:2' }); // same scene, same player: refused
+  await wait(150);
+  assert.equal(host.state.cast.has('p7:2'), false);
+  guest.send('claim', { role: 'p7:2' });
+  guest.send('claim', { role: 'p5:1' });
+  await until(() => host.state.cast.get('p5:1') === guest.sessionId);
+  assert.equal(host.state.cast.get('p7:2'), guest.sessionId);
+  host.send('claim', { role: 'p7:1' });
+  await until(() => !host.state.cast.has('p7:1'));
 
-  host.send('startRecording');
-  await until(() => host.state.phase === 'recording');
+  // Guest can't start the show.
+  guest.send('startShow');
+  await wait(150);
+  assert.equal(host.state.phase, 'casting');
 
-  // Can't upload for someone else's character.
-  const wav = new Uint8Array(2000).fill(1);
-  let res = await fetch(`${BASE}/api/recordings/${code}/gus?session=${guest.sessionId}&offset=-3`, { method: 'POST', body: wav, headers: { 'content-type': 'audio/wav' } });
-  assert.equal(res.status, 400);
-
-  res = await fetch(`${BASE}/api/recordings/${code}/gus?session=${host.sessionId}&offset=-3.1`, { method: 'POST', body: wav, headers: { 'content-type': 'audio/wav' } });
-  assert.equal(res.status, 200);
-  await until(() => host.state.recordings.has('gus'));
-  assert.equal(host.state.phase, 'recording'); // still waiting for guest
-
-  res = await fetch(`${BASE}/api/recordings/${code}/chip?session=${guest.sessionId}&offset=-2.9`, { method: 'POST', body: wav, headers: { 'content-type': 'audio/wav' } });
-  assert.equal(res.status, 200);
-  await until(() => host.state.phase === 'premiere');
+  host.send('startShow');
+  await until(() => host.state.phase === 'show');
+  assert.equal(host.state.cast.size, 14, 'every role in all 7 scenes assigned');
+  for (const p of getClip('bloopers').parts) {
+    assert.notEqual(host.state.cast.get(`${p.id}:1`), host.state.cast.get(`${p.id}:2`), `two different voices in ${p.id}`);
+  }
   // Full-precision epoch ms (float32 would be off by minutes).
-  assert.ok(Math.abs(host.state.premiereStart - (Date.now() + 6000)) < 500);
-  assert.equal(host.state.recordings.get('chip').offset, -2.9);
-  assert.equal(host.state.recordings.get('chip').playerName, 'Guesty');
+  assert.ok(Math.abs(host.state.showStart - (Date.now() + 5000)) < 500);
 
-  const dl = await fetch(BASE + host.state.recordings.get('gus').url);
+  // Unknown sessions can't upload.
+  assert.equal((await upload(code, 'nobody')).status, 400);
+  assert.equal((await upload(code, host.sessionId, 2.25)).status, 200);
+  await until(() => host.state.recordings.has(host.sessionId));
+  assert.equal(host.state.phase, 'show'); // still waiting for guest
+  assert.equal((await upload(code, guest.sessionId, 1.5)).status, 200);
+  await until(() => host.state.phase === 'premiere');
+  assert.ok(Math.abs(host.state.premiereStart - (Date.now() + 5000)) < 500);
+  assert.equal(host.state.recordings.get(host.sessionId).offset, 2.25);
+  assert.equal(host.state.recordings.get(guest.sessionId).playerName, 'Guesty');
+
+  const dl = await fetch(BASE + host.state.recordings.get(guest.sessionId).url);
   assert.equal(dl.status, 200);
   assert.equal((await dl.arrayBuffer()).byteLength, 2000);
 
@@ -89,8 +119,7 @@ test('signal relay and clock ping', async () => {
   const got = new Promise((r) => b.onMessage('signal', r));
   a.onMessage('pong', () => {});
   a.send('signal', { to: b.sessionId, data: { hello: 1 } });
-  const msg = await got;
-  assert.deepEqual(msg, { from: a.sessionId, data: { hello: 1 } });
+  assert.deepEqual(await got, { from: a.sessionId, data: { hello: 1 } });
 
   const pong = new Promise((r) => a.onMessage('pong', r));
   a.send('ping', { t0: 123 });
@@ -99,6 +128,24 @@ test('signal relay and clock ping', async () => {
   assert.ok(Math.abs(p.s - Date.now()) < 1000);
   await a.leave();
   await b.leave();
+});
+
+test('host picks how many people are coming', async () => {
+  const host = await new Client(BASE).create('dub', { name: 'H', size: 3 });
+  await until(() => host.state.maxPlayers === 3);
+  const b = await new Client(BASE).joinById(host.roomId, { name: 'B' });
+  const c = await new Client(BASE).joinById(host.roomId, { name: 'C' });
+  await assert.rejects(new Client(BASE).joinById(host.roomId, { name: 'D' }), 'room of 3 is full');
+  host.send('setSize', { size: 2 }); // can't go below the 3 already here
+  await wait(150);
+  assert.equal(host.state.maxPlayers, 3);
+  b.send('setSize', { size: 6 }); // only the host
+  await wait(150);
+  assert.equal(host.state.maxPlayers, 3);
+  host.send('setSize', { size: 4 });
+  await until(() => host.state.maxPlayers === 4);
+  const d = await new Client(BASE).joinById(host.roomId, { name: 'D' });
+  for (const r of [host, b, c, d]) await r.leave();
 });
 
 test('rejects a ninth player', async () => {

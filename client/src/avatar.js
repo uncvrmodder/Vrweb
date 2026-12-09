@@ -1,47 +1,145 @@
-// Simple stylized 3D avatars for remote players, with spatialized voice.
+// Cartoon "bean" avatars: big googly eyes, a mouth that moves with the
+// player's voice, one of eight hats, and duct tape over the mouth whenever
+// it's not that player's turn to talk.
 import * as THREE from 'three';
 import { textSprite } from './panel.js';
 
 const tmp = new THREE.Vector3();
+
+// Shared geometry/materials keep memory + draw setup low with 8 players.
+const G = {
+  body: new THREE.CapsuleGeometry(0.3, 0.62, 4, 14),
+  leg: new THREE.CapsuleGeometry(0.075, 0.3, 2, 8),
+  arm: new THREE.CapsuleGeometry(0.06, 0.3, 2, 8),
+  hand: new THREE.SphereGeometry(0.075, 10, 8),
+  eye: new THREE.SphereGeometry(0.1, 16, 12),
+  pupil: new THREE.SphereGeometry(0.045, 10, 8),
+  mouth: new THREE.SphereGeometry(0.08, 14, 8, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2),
+  tape: new THREE.BoxGeometry(0.3, 0.07, 0.012),
+  ring: new THREE.TorusGeometry(0.38, 0.02, 6, 28),
+};
+const M = {
+  white: new THREE.MeshBasicMaterial({ color: '#ffffff' }), // unlit = crisp cartoon eyes
+  black: new THREE.MeshBasicMaterial({ color: '#141018' }),
+  mouth: new THREE.MeshBasicMaterial({ color: '#3a0d18', side: THREE.DoubleSide }),
+  tape: new THREE.MeshLambertMaterial({ color: '#b9b6ad', emissive: '#2a2a28' }),
+  dark: new THREE.MeshLambertMaterial({ color: '#1b1726' }),
+  gold: new THREE.MeshLambertMaterial({ color: '#ffcc33', emissive: '#332200' }),
+};
+const tint = (hex, k) => new THREE.Color(hex).multiplyScalar(k);
+
+// ---- hats (all original, built from primitives) ---------------------------
+function makeHat(look, color) {
+  const g = new THREE.Group();
+  const accent = new THREE.MeshLambertMaterial({ color: tint(color, 0.55) });
+  const mesh = (geo, mat, x = 0, y = 0, z = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); g.add(m); return m; };
+  switch (look % 8) {
+    case 0: { // ball cap, brim forward
+      mesh(new THREE.SphereGeometry(0.27, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), accent, 0, -0.04, 0);
+      const brim = mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.02, 16, 1, false, Math.PI / 2, Math.PI), accent, 0, -0.03, -0.18);
+      brim.scale.z = 1.3;
+      break;
+    }
+    case 1: // beanie with pompom
+      mesh(new THREE.SphereGeometry(0.28, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), M.dark, 0, -0.06, 0);
+      mesh(new THREE.TorusGeometry(0.27, 0.04, 6, 20), M.dark, 0, -0.05, 0).rotation.x = Math.PI / 2;
+      mesh(new THREE.SphereGeometry(0.07, 10, 8), M.white, 0, 0.24, 0);
+      break;
+    case 2: // top hat
+      mesh(new THREE.CylinderGeometry(0.34, 0.34, 0.02, 20), M.dark, 0, 0, 0);
+      mesh(new THREE.CylinderGeometry(0.2, 0.21, 0.36, 20), M.dark, 0, 0.18, 0);
+      mesh(new THREE.CylinderGeometry(0.212, 0.212, 0.06, 20), accent, 0, 0.04, 0);
+      break;
+    case 3: // party cone
+      mesh(new THREE.ConeGeometry(0.16, 0.42, 16), accent, 0, 0.17, 0);
+      mesh(new THREE.SphereGeometry(0.05, 8, 6), M.gold, 0, 0.39, 0);
+      break;
+    case 4: // crown
+      mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.12, 16, 1, true), M.gold, 0, 0.04, 0);
+      for (let i = 0; i < 5; i++) {
+        const a = (i / 5) * Math.PI * 2;
+        mesh(new THREE.ConeGeometry(0.04, 0.12, 6), M.gold, Math.sin(a) * 0.19, 0.15, Math.cos(a) * 0.19);
+      }
+      break;
+    case 5: { // propeller cap
+      mesh(new THREE.SphereGeometry(0.25, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), accent, 0, -0.05, 0);
+      mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.1, 6), M.dark, 0, 0.23, 0);
+      const prop = mesh(new THREE.BoxGeometry(0.4, 0.01, 0.06), M.gold, 0, 0.28, 0);
+      g.userData.spin = prop;
+      break;
+    }
+    case 6: // chef hat
+      mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.16, 16), M.white, 0, 0.06, 0);
+      mesh(new THREE.SphereGeometry(0.24, 14, 10), M.white, 0, 0.22, 0).scale.y = 0.7;
+      break;
+    default: // studio headphones
+      mesh(new THREE.TorusGeometry(0.31, 0.025, 6, 20, Math.PI), M.dark, 0, -0.18, 0);
+      for (const s of [-1, 1]) mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.07, 14), accent, s * 0.31, -0.2, 0).rotation.z = Math.PI / 2;
+  }
+  return g;
+}
 
 export class Avatar {
   constructor(id, player, listener) {
     this.id = id;
     this.listener = listener;
     this.group = new THREE.Group();
-    this.color = player.color;
-    const m = new THREE.MeshStandardMaterial({ color: player.color, roughness: 0.5 });
-    const dark = new THREE.MeshStandardMaterial({ color: '#15121f', roughness: 0.3, metalness: 0.4 });
+    const skin = new THREE.MeshLambertMaterial({ color: player.color });
+    const skinDark = new THREE.MeshLambertMaterial({ color: tint(player.color, 0.75) });
 
-    this.body = new THREE.Mesh(new THREE.CapsuleGeometry(0.22, 0.6, 6, 14), m);
-    this.group.add(this.body);
+    // `bean` is positioned at the player's head each frame; children are
+    // laid out so the eyes sit at head height.
+    this.bean = new THREE.Group();
+    const body = new THREE.Mesh(G.body, skin);
+    body.position.y = -0.3; // eyes near the top of the bean
+    this.bean.add(body);
 
-    this.head = new THREE.Group();
-    const skull = new THREE.Mesh(new THREE.SphereGeometry(0.17, 20, 16), m);
-    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.09, 0.08), dark);
-    visor.position.set(0, 0.02, -0.14);
-    const eyeMat = new THREE.MeshBasicMaterial({ color: '#ffffff' });
+    this.face = new THREE.Group(); // turns with pitch a little
+    this.bean.add(this.face);
+    this.pupils = [];
     for (const s of [-1, 1]) {
-      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.022, 8, 8), eyeMat);
-      eye.position.set(s * 0.05, 0.025, -0.185);
-      this.head.add(eye);
+      const eye = new THREE.Mesh(G.eye, M.white);
+      eye.position.set(s * 0.11, 0.06, -0.24);
+      const pupil = new THREE.Mesh(G.pupil, M.black);
+      pupil.position.set(0, 0, -0.075);
+      eye.add(pupil);
+      this.face.add(eye);
+      this.pupils.push(pupil);
     }
-    // little headphones: it's a dubbing studio
-    const band = new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.015, 6, 20, Math.PI), dark);
-    band.rotation.z = 0;
-    const cups = [-1, 1].map((s) => { const c = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.04, 12), dark); c.rotation.z = Math.PI / 2; c.position.x = s * 0.18; return c; });
-    this.head.add(skull, visor, band, ...cups);
-    this.group.add(this.head);
+    this.mouth = new THREE.Mesh(G.mouth, M.mouth);
+    this.mouth.position.set(0, -0.12, -0.27);
+    this.mouth.rotation.x = Math.PI / 2;
+    this.mouth.scale.set(1, 0.15, 0.6);
+    this.face.add(this.mouth);
 
-    this.hands = [0, 1].map(() => {
-      const h = new THREE.Mesh(new THREE.SphereGeometry(0.05, 10, 8), m);
-      h.visible = false;
-      this.group.add(h);
-      return h;
+    // two strips of tape in an X over the mouth
+    this.tape = new THREE.Group();
+    for (const s of [-1, 1]) {
+      const strip = new THREE.Mesh(G.tape, M.tape);
+      strip.rotation.z = s * 0.32;
+      this.tape.add(strip);
+    }
+    this.tape.position.set(0, -0.12, -0.3);
+    this.tape.visible = false;
+    this.face.add(this.tape);
+
+    this.hat = makeHat(player.look, player.color);
+    this.hat.position.y = 0.27;
+    this.bean.add(this.hat);
+
+    this.arms = [-1, 1].map((s) => {
+      const a = new THREE.Mesh(G.arm, skinDark);
+      a.position.set(s * 0.34, -0.42, 0);
+      a.rotation.z = s * 0.35;
+      this.bean.add(a);
+      return a;
     });
+    this.group.add(this.bean);
 
-    // speaking ring
-    this.ring = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.02, 6, 32), new THREE.MeshBasicMaterial({ color: player.color, transparent: true, opacity: 0 }));
+    this.legs = [-1, 1].map(() => { const l = new THREE.Mesh(G.leg, skinDark); this.group.add(l); return l; });
+    this.hands = [0, 1].map(() => { const h = new THREE.Mesh(G.hand, skin); h.visible = false; this.group.add(h); return h; });
+
+    this.ring = new THREE.Mesh(G.ring, new THREE.MeshBasicMaterial({ color: player.color, transparent: true, opacity: 0 }));
     this.ring.rotation.x = Math.PI / 2;
     this.group.add(this.ring);
 
@@ -51,24 +149,29 @@ export class Avatar {
     this.cur = { ...this.target };
     this.voice = null;
     this.analyser = null;
-    this.levelBuf = null;
+    this.level = 0;
+    this.taped = false;
+    this.fakeTalk = false; // animate the mouth without live audio (premiere)
+    this.t = Math.random() * 10;
   }
 
-  update(player, clipChars) {
+  update(player, badge) {
     Object.assign(this.target, { x: player.x, y: player.y, z: player.z, yaw: player.yaw, pitch: player.pitch });
-    const charName = player.character ? clipChars?.find((c) => c.id === player.character)?.name : '';
-    const key = `${player.name}|${charName}`;
+    const key = `${player.name}|${badge || ''}`;
     if (key !== this.labelKey) {
       this.labelKey = key;
       if (this.label) { this.group.remove(this.label); this.label.material.map.dispose(); }
-      this.label = textSprite(charName ? `${player.name} · ${charName}` : player.name, { color: player.color });
+      this.label = textSprite(badge ? `${player.name} ${badge}` : player.name, { color: player.color });
       this.group.add(this.label);
     }
     this.handsData = player.hands ? [[player.lx, player.ly, player.lz], [player.rx, player.ry, player.rz]] : null;
   }
 
+  setTaped(taped) { this.taped = taped; }
+
   tick(dt) {
-    const k = 1 - Math.exp(-dt * 12);
+    this.t += dt;
+    const k = 1 - Math.exp(-dt * 14);
     const c = this.cur, t = this.target;
     c.x += (t.x - c.x) * k; c.y += (t.y - c.y) * k; c.z += (t.z - c.z) * k;
     let dy = t.yaw - c.yaw;
@@ -76,16 +179,31 @@ export class Avatar {
     c.yaw += dy * k;
     c.pitch += (t.pitch - c.pitch) * k;
 
-    const headY = Math.max(0.9, c.y);
-    this.head.position.set(c.x, headY, c.z);
-    this.head.rotation.set(c.pitch, c.yaw, 0, 'YXZ');
-    const bodyH = Math.max(0.5, headY - 0.35);
-    this.body.position.set(c.x, bodyH / 2 + 0.05, c.z);
-    this.body.scale.set(1, bodyH / 1.04, 1);
-    this.body.rotation.y = c.yaw;
-    this.ring.position.set(c.x, 0.03, c.z);
-    if (this.label) this.label.position.set(c.x, headY + 0.38, c.z);
+    const headY = Math.max(1.0, c.y);
+    this.bean.position.set(c.x, headY, c.z);
+    this.bean.rotation.set(0, c.yaw, 0);
+    this.face.rotation.x = c.pitch * 0.35;
 
+    // legs reach from the bean to the floor
+    const hip = headY - 0.9;
+    const legLen = Math.max(0.1, hip);
+    const s = new THREE.Vector3(Math.cos(c.yaw), 0, -Math.sin(c.yaw));
+    this.legs.forEach((l, i) => {
+      const side = i ? 1 : -1;
+      l.position.set(c.x + s.x * side * 0.13, legLen / 2, c.z + s.z * side * 0.13);
+      l.scale.set(1, legLen / 0.45, 1);
+    });
+    this.ring.position.set(c.x, 0.03, c.z);
+    if (this.label) this.label.position.set(c.x, headY + 0.72, c.z);
+    if (this.hat.userData.spin) this.hat.userData.spin.rotation.y += dt * 12;
+
+    // googly pupils wobble
+    this.pupils.forEach((p, i) => {
+      p.position.x = Math.sin(this.t * 7 + i * 2) * 0.012;
+      p.position.y = Math.cos(this.t * 5 + i) * 0.012 + c.pitch * 0.03;
+    });
+
+    // VR hands replace the hanging arms
     this.hands.forEach((h, i) => {
       if (this.handsData) {
         h.visible = true;
@@ -93,16 +211,28 @@ export class Avatar {
         h.position.lerp(tmp, k);
       } else h.visible = false;
     });
+    this.arms.forEach((a, i) => {
+      a.visible = !this.handsData;
+      a.rotation.x = Math.sin(this.t * 2 + i * Math.PI) * 0.08;
+    });
 
-    // voice activity
+    // voice level -> mouth + ring
+    let level = 0;
     if (this.analyser) {
       this.analyser.getFloatTimeDomainData(this.levelBuf);
-      let m = 0;
-      for (let i = 0; i < this.levelBuf.length; i++) m = Math.max(m, Math.abs(this.levelBuf[i]));
-      const o = Math.min(1, m * 6);
-      this.ring.material.opacity += (o - this.ring.material.opacity) * 0.3;
-      this.ring.scale.setScalar(1 + this.ring.material.opacity * 0.4);
+      for (let i = 0; i < this.levelBuf.length; i++) level = Math.max(level, Math.abs(this.levelBuf[i]));
+      level = Math.min(1, level * 5);
     }
+    if (this.fakeTalk) level = 0.35 + 0.35 * Math.abs(Math.sin(this.t * 14)) * Math.abs(Math.sin(this.t * 4.3));
+    if (this.taped) level = 0;
+    this.level += (level - this.level) * 0.35;
+    this.mouth.scale.y = 0.15 + this.level * 0.9;
+    this.mouth.visible = !this.taped;
+    this.tape.visible = this.taped;
+    this.ring.material.opacity = this.level * 0.8;
+    this.ring.scale.setScalar(1 + this.level * 0.3);
+    // a little "mmph" wiggle when taped
+    this.tape.rotation.z = this.taped ? Math.sin(this.t * 3) * 0.04 : 0;
   }
 
   attachVoice(stream) {
@@ -113,38 +243,37 @@ export class Avatar {
     this.sink.muted = true;
     this.sink.srcObject = stream;
     this.sink.play().catch(() => {});
-
     const audio = new THREE.PositionalAudio(this.listener);
     audio.setMediaStreamSource(stream);
-    audio.setRefDistance(1.5);
-    audio.setRolloffFactor(1.2);
+    audio.setRefDistance(2);
+    audio.setRolloffFactor(1);
     audio.setDistanceModel('inverse');
-    this.head.add(audio);
+    this.bean.add(audio);
     this.voice = audio;
     const ctx = this.listener.context;
     this.analyser = ctx.createAnalyser();
     this.analyser.fftSize = 256;
     this.levelBuf = new Float32Array(this.analyser.fftSize);
-    audio.getOutput().connect(this.analyser);
+    // tap the stream before the volume control so the mouth still shows effort
+    ctx.createMediaStreamSource(stream).connect(this.analyser);
   }
 
   setVoiceVolume(v) {
-    this.voice?.setVolume(v);
+    if (this.voice && this.voice.getVolume() !== v) this.voice.setVolume(v);
   }
 
   detachVoice() {
     if (this.voice) {
       this.voice.disconnect();
-      this.head.remove(this.voice);
+      this.bean.remove(this.voice);
       this.voice = null;
     }
     if (this.sink) { this.sink.srcObject = null; this.sink = null; }
     this.analyser = null;
-    this.ring.material.opacity = 0;
   }
 
   headWorldPosition(v) {
-    return v.copy(this.head.position);
+    return v.copy(this.bean.position);
   }
 
   dispose(scene) {
@@ -158,12 +287,11 @@ export class Reactions {
   constructor(scene) {
     this.scene = scene;
     this.items = [];
-    this.cache = new Map();
   }
   spawn(emoji, pos) {
     const s = textSprite(emoji, { bg: null, height: 0.45, font: '64px system-ui, "Apple Color Emoji", "Noto Color Emoji", sans-serif' });
     s.position.copy(pos);
-    s.position.y += 0.5;
+    s.position.y += 0.6;
     this.scene.add(s);
     this.items.push({ s, life: 0, vx: (Math.random() - 0.5) * 0.3 });
   }

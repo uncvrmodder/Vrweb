@@ -1,9 +1,9 @@
 // Draws the producer console screen for the current phase. Each button id is
 // handled in Game.handleClick.
 import { roundRect } from './panel.js';
+import { roleKeys } from '../../shared/clip.js';
 
-const REACTIONS = ['😂', '👏', '😮', '🔥'];
-export { REACTIONS };
+export const REACTIONS = ['😂', '👏', '😮', '🔥'];
 
 function header(ctx, P, g) {
   ctx.fillStyle = '#141024';
@@ -21,10 +21,10 @@ function header(ctx, P, g) {
 }
 
 function title(ctx, text, sub) {
+  ctx.textBaseline = 'alphabetic';
+  ctx.textAlign = 'left';
   ctx.fillStyle = '#ffd23f';
   ctx.font = 'bold 40px system-ui, sans-serif';
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'alphabetic';
   ctx.fillText(text, 24, 122);
   if (sub) {
     ctx.fillStyle = '#bbb';
@@ -33,7 +33,7 @@ function title(ctx, text, sub) {
   }
 }
 
-function playerList(ctx, g, x, y, { showChar = false, showDone = false } = {}) {
+function playerList(ctx, g, x, y) {
   ctx.font = '26px system-ui, sans-serif';
   ctx.textAlign = 'left';
   let i = 0;
@@ -42,11 +42,31 @@ function playerList(ctx, g, x, y, { showChar = false, showDone = false } = {}) {
     ctx.fillStyle = p.color;
     ctx.beginPath(); ctx.arc(x + 10, yy - 8, 10, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = '#fff';
-    let s = p.name + (id === g.state.hostId ? ' 👑' : '') + (id === g.myId ? ' (you)' : '') + (p.vr ? ' 🥽' : '');
-    if (showChar) s += p.character ? ` — ${g.charName(p.character)}` : ' — audience';
-    if (showDone && p.character) s += p.submitted ? '  ✅' : '  ⏺ recording…';
-    ctx.fillText(s, x + 30, yy);
+    ctx.fillText(p.name + (id === g.state.hostId ? ' 👑' : '') + (id === g.myId ? ' (you)' : '') + (p.vr ? ' 🥽' : ''), x + 30, yy);
     i++;
+  });
+}
+
+/** The running order: every part, who has it, and what's live now. */
+function schedule(ctx, g, x, y, w, current) {
+  ctx.textAlign = 'left';
+  g.clip.parts.forEach((part, i) => {
+    const voices = g.voicesOf(part);
+    const live = current?.id === part.id;
+    const yy = y + i * 40;
+    if (live) { ctx.fillStyle = 'rgba(255,210,63,0.25)'; roundRect(ctx, x - 8, yy - 30, w, 38, 8); ctx.fill(); }
+    ctx.fillStyle = live ? '#ffd23f' : '#ddd';
+    ctx.font = `${live ? 'bold ' : ''}24px system-ui, sans-serif`;
+    ctx.fillText(`${part.start.toFixed(0).padStart(2, '0')}s  ${part.name}`, x, yy);
+    let vx = x + w * 0.56;
+    ctx.font = `${live ? 'bold ' : ''}22px system-ui, sans-serif`;
+    voices.forEach((id, k) => {
+      const p = g.state.players.get(id);
+      const label = (k ? '+ ' : '') + (id === g.myId ? '★YOU' : (p?.name || '?').slice(0, 9));
+      ctx.fillStyle = p?.color || '#777';
+      ctx.fillText(label, vx, yy);
+      vx += ctx.measureText(label).width + 10;
+    });
   });
 }
 
@@ -56,15 +76,26 @@ export function drawConsole(ctx, P, g) {
   const isHost = g.isHost;
 
   if (phase === 'lobby') {
-    title(ctx, 'The Green Room', `Invite friends with code ${g.state.code} · ${g.state.players.size}/8 players`);
+    const n = g.state.maxPlayers, here = g.state.players.size;
+    title(ctx, 'The Green Room', `Invite friends with code ${g.state.code} · ${here}/${n} joined`);
     playerList(ctx, g, 24, 210);
+    // how many people are coming
+    ctx.fillStyle = '#fff'; ctx.font = 'bold 24px system-ui, sans-serif'; ctx.textAlign = 'left';
+    ctx.fillText('Players coming:', 540, 430);
+    if (isHost) {
+      P.button('size:-', 540, 450, 70, 64, '−', { color: '#3a3358', text: '#fff', disabled: n <= Math.max(2, here) });
+      P.button('size:+', 720, 450, 70, 64, '+', { color: '#3a3358', text: '#fff', disabled: n >= 8 });
+    }
+    ctx.fillStyle = '#ffd23f'; ctx.font = 'bold 44px system-ui, sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText(String(n), isHost ? 665 : 760, isHost ? 498 : 432);
+    ctx.textAlign = 'left';
     ctx.fillStyle = '#fff';
     ctx.font = 'bold 26px system-ui, sans-serif';
     ctx.fillText(isHost ? 'Pick tonight’s clip:' : 'Waiting for the host to pick a clip…', 540, 200);
     if (isHost) {
       for (const [i, clip] of g.clips.entries()) {
         P.button(`clip:${clip.id}`, 540, 222 + i * 150, 460, 130,
-          `▶ ${clip.title}\n${clip.characters.length} roles · ${clip.duration}s`, { font: 'bold 30px system-ui, sans-serif' });
+          `▶ ${clip.title}\n${clip.parts.length} scenes · ${clip.voices || 1} voices each`, { font: 'bold 28px system-ui, sans-serif' });
       }
     }
     return;
@@ -72,120 +103,78 @@ export function drawConsole(ctx, P, g) {
 
   if (phase === 'casting') {
     const clip = g.clip;
-    title(ctx, `Casting: ${clip.title}`, 'Point at a role and press to claim it. Press again to give it up.');
-    const n = clip.characters.length;
-    const w = (P.W - 48 - (n - 1) * 16) / n;
-    clip.characters.forEach((c, i) => {
-      const owner = g.ownerOf(c.id);
-      const mine = owner === g.myId;
-      const ownerP = owner ? g.state.players.get(owner) : null;
-      const x = 24 + i * (w + 16);
-      const label = `${c.name}\n${c.blurb.length > 16 ? c.blurb.slice(0, 15) + '…' : c.blurb}\n${ownerP ? (mine ? '★ YOU' : ownerP.name) : 'open'}`;
-      P.button(`claim:${c.id}`, x, 190, w, 220, label, {
-        color: ownerP ? ownerP.color : c.color,
-        text: '#111',
-        font: 'bold 26px system-ui, sans-serif',
-        disabled: !!owner && !mine,
-        dimmed: 0.75,
-        selected: mine,
+    title(ctx, `Casting: ${clip.title}`, 'Pick a voice in the scenes you want. Two different players per scene.');
+    const rowH = 50, y0 = 168;
+    clip.parts.forEach((part, i) => {
+      const y = y0 + i * (rowH + 4);
+      ctx.fillStyle = '#fff'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+      ctx.font = 'bold 22px system-ui, sans-serif';
+      ctx.fillText(part.name, 24, y + rowH / 2);
+      ctx.fillStyle = '#999'; ctx.font = '18px system-ui, sans-serif';
+      ctx.fillText(`${(part.end - part.start).toFixed(0)}s`, 300, y + rowH / 2);
+      const keys = roleKeys(clip, part.id);
+      const iHaveOne = keys.some((k) => g.state.cast.get(k) === g.myId);
+      keys.forEach((key, k) => {
+        const owner = g.state.cast.get(key);
+        const mine = owner === g.myId;
+        const op = owner ? g.state.players.get(owner) : null;
+        P.button(`claim:${key}`, 350 + k * 215, y, 205, rowH, `Voice ${k + 1}: ${op ? (mine ? '★ YOU' : op.name.slice(0, 8)) : 'open'}`, {
+          color: op ? op.color : '#3a3358', text: op ? '#111' : '#fff', font: 'bold 20px system-ui, sans-serif',
+          disabled: (!!owner && !mine) || (!owner && iHaveOne), dimmed: owner ? 0.8 : 0.3, selected: mine,
+        });
       });
     });
+    ctx.textBaseline = 'alphabetic';
     if (isHost) {
-      const any = clip.characters.some((c) => g.ownerOf(c.id));
-      P.button('startRecording', 24, 440, 620, 110, '● START RECORDING', { color: '#ff2a45', text: '#fff', disabled: !any });
-      P.button('newRound', 670, 440, 330, 110, '↩ Change clip', { color: '#444', text: '#fff', font: 'bold 30px system-ui, sans-serif' });
-    } else {
-      ctx.fillStyle = '#bbb'; ctx.font = '26px system-ui, sans-serif';
-      ctx.fillText('The host starts recording when everyone has a role.', 24, 490);
+      P.button('startShow', 800, 168, 200, 200, '🎬 START\nTHE SHOW', { color: '#ff2a45', text: '#fff', font: 'bold 28px system-ui, sans-serif' });
+      P.button('newRound', 800, 384, 200, 60, '↩ Change clip', { color: '#444', text: '#fff', font: 'bold 22px system-ui, sans-serif' });
     }
+    ctx.fillStyle = '#bbb'; ctx.font = '18px system-ui, sans-serif'; ctx.textAlign = 'left';
+    const hint = ['Every scene is 2 people talking.', 'You can only talk', 'during your scenes.', 'Open roles get', 'handed out.'];
+    hint.forEach((l, i) => ctx.fillText(l, 800, (isHost ? 470 : 190) + i * 22));
     return;
   }
 
-  if (phase === 'recording') {
-    const me = g.me;
-    if (!me?.character) {
-      title(ctx, 'Recording in progress', 'You’re in the audience this round. The cast:');
-      playerList(ctx, g, 24, 210, { showChar: true, showDone: true });
-    } else {
-      const r = g.rec;
-      title(ctx, `You are ${g.charName(me.character)}`, recSubtitle(g));
-      // teleprompter: my lines
-      const lines = g.clip.lines.filter((l) => l.c === me.character);
+  if (phase === 'show' || phase === 'premiere') {
+    const ct = g.clipTime();
+    const current = g.currentPart();
+    const live = phase === 'show';
+    title(ctx, live ? '🔴 LIVE: perform your parts!' : '🎬 The Premiere', live ? statusLine(g, ct) : 'React with 1–4 (desktop) or A / B / X / Y (Quest)');
+    schedule(ctx, g, 24, 210, 640, current);
+    if (live) {
+      const myTurn = g.canTalk(g.myId);
+      ctx.fillStyle = myTurn ? '#1f9d55' : '#6b6658';
+      roundRect(ctx, 690, 180, 310, 180, 18); ctx.fill();
+      ctx.fillStyle = '#fff'; ctx.textAlign = 'center';
+      ctx.font = 'bold 34px system-ui, sans-serif';
+      ctx.fillText(myTurn ? '🎤 TALK!' : '🤐 TAPED', 845, 255);
       ctx.font = '22px system-ui, sans-serif';
-      ctx.textAlign = 'left';
-      lines.forEach((l, i) => {
-        const active = r.clipTime >= l.start && r.clipTime <= l.end;
-        ctx.fillStyle = active ? '#ffd23f' : '#ddd';
-        ctx.fillText(`${l.start.toFixed(1)}s  ${l.text}`.slice(0, 64), 24, 200 + i * 30);
-      });
-      const by = 360;
-      if (r.state === 'idle') {
-        if (!g.hasMic) {
-          ctx.fillStyle = '#ff7a7a'; ctx.font = 'bold 26px system-ui, sans-serif';
-          ctx.fillText('No microphone access. Allow the mic and reload to record.', 24, by + 40);
-        } else {
-          P.button('record', 24, by, 600, 120, '● RECORD TAKE', { color: '#ff2a45', text: '#fff' });
-          ctx.fillStyle = '#bbb'; ctx.font = '22px system-ui, sans-serif';
-          ctx.fillText('Headphones recommended. Watch the big screen for your cues.', 24, by + 160);
-        }
-      } else if (r.state === 'countdown' || r.state === 'recording') {
-        P.button('stop', 24, by, 300, 120, '■ STOP', { color: '#444', text: '#fff' });
-        // level meter
-        ctx.fillStyle = '#333'; roundRect(ctx, 350, by + 40, 640, 40, 10); ctx.fill();
-        ctx.fillStyle = r.level > 0.9 ? '#ff2a45' : '#1f9d55';
-        roundRect(ctx, 350, by + 40, 640 * Math.min(1, r.level * 1.5), 40, 10); ctx.fill();
-        ctx.fillStyle = '#fff'; ctx.font = 'bold 28px system-ui, sans-serif';
-        ctx.fillText(r.clipTime < 0 ? `Starting in ${Math.ceil(-r.clipTime)}…` : `⏺ ${r.clipTime.toFixed(1)}s / ${g.clip.duration}s`, 350, by + 120);
-      } else if (r.state === 'review' || r.state === 'previewing') {
-        P.button('preview', 24, by, 300, 120, r.state === 'previewing' ? '■ STOP' : '▶ PREVIEW', { color: '#4dd2ff' });
-        P.button('record', 344, by, 300, 120, '↺ RETAKE', { color: '#444', text: '#fff' });
-        P.button('submit', 664, by, 336, 120, '✔ SUBMIT', { color: '#1f9d55', text: '#fff' });
-      } else if (r.state === 'uploading') {
-        ctx.fillStyle = '#fff'; ctx.font = 'bold 30px system-ui, sans-serif';
-        ctx.fillText('Uploading your take…', 24, by + 60);
-      } else if (r.state === 'done') {
-        ctx.fillStyle = '#7ee081'; ctx.font = 'bold 30px system-ui, sans-serif';
-        ctx.fillText('✅ Submitted! Waiting for the rest of the cast…', 24, by + 40);
-        P.button('record', 24, by + 70, 420, 90, '↺ Re-record', { color: '#444', text: '#fff', font: 'bold 30px system-ui, sans-serif' });
+      ctx.fillText(myTurn ? 'everyone hears you' : 'wait for your part', 845, 300);
+      if (g.state.players.get(g.myId)?.submitted) ctx.fillText('✅ take saved', 845, 335);
+      if (isHost && ct > g.clip.duration) {
+        P.button('forcePremiere', 690, 380, 310, 80, '⏭ Premiere now', { color: '#c18cff', font: 'bold 26px system-ui, sans-serif' });
       }
-      if (r.error) {
-        ctx.fillStyle = '#ff7a7a'; ctx.font = '22px system-ui, sans-serif';
-        ctx.fillText(r.error, 24, P.H - 14);
-      }
-    }
-    if (isHost) {
-      P.button('forcePremiere', P.W - 330, P.H - 90, 310, 76, '⏭ Premiere now', {
-        color: '#c18cff', font: 'bold 28px system-ui, sans-serif',
-        disabled: g.state.recordings.size === 0,
-      });
+    } else {
+      REACTIONS.forEach((e, i) => P.button(`react:${i}`, 690 + (i % 2) * 160, 180 + Math.floor(i / 2) * 140, 140, 120, e, { color: '#2a2440', font: '64px system-ui, sans-serif' }));
     }
     return;
   }
 
-  if (phase === 'premiere' || phase === 'wrap') {
-    title(ctx, phase === 'premiere' ? '🎬 The Premiere' : 'That’s a wrap!', phase === 'premiere' ? 'React! (desktop: keys 1–4 · Quest: A / B / X / Y)' : 'Starring:');
-    REACTIONS.forEach((e, i) => P.button(`react:${i}`, 24 + i * 160, 190, 140, 120, e, { color: '#2a2440', font: '72px system-ui, sans-serif' }));
-    if (phase === 'wrap') {
-      ctx.font = '26px system-ui, sans-serif';
-      ctx.textAlign = 'left';
-      let i = 0;
-      g.clip.characters.forEach((c) => {
-        const r = g.state.recordings.get(c.id);
-        ctx.fillStyle = '#fff';
-        ctx.fillText(`${c.name} …… ${r ? r.playerName : '(silent)'}`, 690, 210 + i++ * 36);
-      });
-      if (isHost) {
-        P.button('watchAgain', 24, 400, 470, 110, '▶ WATCH AGAIN', { color: '#ffd23f' });
-        P.button('newRound', 520, 400, 480, 110, '★ NEW ROUND', { color: '#ff2a45', text: '#fff' });
-      } else {
-        ctx.fillStyle = '#bbb';
-        ctx.fillText('Waiting for the host…', 24, 460);
-      }
+  if (phase === 'wrap') {
+    title(ctx, 'That’s a wrap!', 'Tonight’s cast:');
+    schedule(ctx, g, 24, 210, 640, null);
+    REACTIONS.forEach((e, i) => P.button(`react:${i}`, 690 + (i % 2) * 160, 180 + Math.floor(i / 2) * 120, 140, 105, e, { color: '#2a2440', font: '56px system-ui, sans-serif' }));
+    if (isHost) {
+      P.button('watchAgain', 24, P.H - 86, 470, 72, '▶ WATCH AGAIN', { color: '#ffd23f', font: 'bold 30px system-ui, sans-serif' });
+      P.button('newRound', 520, P.H - 86, 480, 72, '★ NEW ROUND', { color: '#ff2a45', text: '#fff', font: 'bold 30px system-ui, sans-serif' });
     }
   }
 }
 
-function recSubtitle(g) {
-  const n = g.clip.lines.filter((l) => l.c === g.me.character).length;
-  return `${n} lines · your lines show in yellow on the big screen`;
+function statusLine(g, ct) {
+  if (ct < 0) return `Show starts in ${Math.ceil(-ct)}…`;
+  if (ct > g.clip.duration) return 'Show over! Saving everyone’s takes…';
+  const next = g.nextPartFor(g.myId, ct);
+  if (g.canTalk(g.myId)) return 'Your part is live: go go go!';
+  return next ? `Your next part in ${Math.ceil(next.start - ct)}s` : 'You’re done: enjoy the show!';
 }

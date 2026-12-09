@@ -1,25 +1,45 @@
 # Dub Night Live (WebXR MVP)
 
 A multiplayer WebXR party game. 2–8 friends meet in a late-night TV studio,
-claim characters in a cartoon, record their lines over the clip with the
-original voices removed, then watch the finished dub together on the big screen.
+split a muted video into parts, and dub it live. You can only talk during your
+own part, and everyone else gets tape over their mouth. Then everyone watches
+the finished dub together on the big screen.
 
 Runs in desktop browsers and in the Meta Quest browser. Desktop and VR players
 share the same rooms.
 
-## What's in the MVP
+## How a round works
+
+1. **Create a room:** the host picks how many people are coming (2–8), and the room fills to that size. In the lobby the host can change it with the + / − buttons, but never below the number of people already there. Everyone talks freely in the lobby.
+2. **Casting:** the clip is split into 7 scenes, and every scene is 2 people talking, so each scene has **Voice 1** and **Voice 2**. Players claim voices. A player can be in several scenes, but the 2 voices of a scene must be 2 different people. When the show starts, open voices are handed out evenly.
+3. **The live show:** the video plays muted for everyone at the same moment. During a scene, its 2 voices are untaped and can hear each other. Everyone else has tape over their mouth and is muted in game. Each player's mic is recorded during their own scenes and uploaded when the show ends.
+4. **Premiere:** everyone is moved to the seats, and the video plays again with all the recorded voices. The 2 avatars of the scene that's playing "talk", while live mics stay taped.
+5. **Wrap:** free chat again, and the host can choose to watch again or start a new round.
+
+## What's in it
 
 | Feature | How it works |
 |---|---|
-| 3D studio | Three.js scene built from primitives (`client/src/studio.js`): stage, big screen, host desk, couch, seats, lights |
-| Rooms of 2–8 + room codes | Colyseus room with a 4-letter code (`server/DubRoom.js`). Join with the code or an invite link (`?room=ABCD`) |
-| Avatars | Body, head with headphones, hands in VR, name tag + character badge, a ring that lights up when the player talks (`client/src/avatar.js`) |
-| Voice chat | Peer-to-peer WebRTC audio placed at each avatar's head (`client/src/voice.js`). The server only relays connection setup |
-| One playable clip | *Midnight Snack*, an original 43-second cartoon drawn live on a canvas (`client/src/clipRenderer.js`), with a synthesized music + SFX track that has no voices (`client/src/soundtrack.js`). Script and timing are in `shared/clip.js` |
-| Character selection | The host picks the clip and players claim roles at the producer consoles. One player per role, enforced on the server |
-| Synchronized recording | Each cast member records on their own (with retakes and preview). The mic is captured with an AudioWorklet on the same clock as the soundtrack, so each take stores its exact offset from clip time 0. Voice chat is muted both ways while you record |
-| Synchronized premiere | The server picks a start time 6 s ahead. Clients sync their clocks to the server and schedule the soundtrack and every take on the audio clock. Everyone is moved to the seats, and player names appear next to their characters |
+| 3D studio | Three.js scene built from primitives with cheap Lambert lighting (`client/src/studio.js`) |
+| Rooms of 2–8 + room codes | Colyseus room with a 4-letter code (`server/DubRoom.js`); invite links use `?room=ABCD` |
+| Avatars | Original cartoon beans: googly eyes, a mouth that moves with your voice, one of 8 hats, and X-shaped tape when muted (`client/src/avatar.js`) |
+| Voice chat | Peer-to-peer WebRTC audio placed in 3D (`client/src/voice.js`). Muting is enforced twice: your own client turns off your mic, and every other client turns your volume to zero when it isn't your turn |
+| Clip | `client/public/clips/bloopers.mp4`, with its audio removed. Its parts and timings are in `shared/clip.js` |
+| Big screen | The portrait video plays as a video texture, kept in sync by nudging playback speed. Side panels show who's on now and who's next (`client/src/screen.js`) |
+| Recording | An AudioWorklet captures the mic on the audio clock. Only your parts are kept, as a small 16 kHz WAV with its exact clip offset (`client/src/audio.js`) |
 | Reactions | 😂 👏 😮 🔥: keys 1–4 on desktop, A/B/X/Y on Quest, or console buttons |
+
+## Performance notes
+
+- No real-time spotlights or point lights: one hemisphere light and one directional light, with Lambert materials.
+- The video is decoded by the browser, so the cartoon is no longer drawn on a canvas every frame. The info panels and consoles redraw only when their text changes.
+- Quest foveated rendering is on, and the desktop pixel ratio is capped at 1.5.
+- Avatars share geometry and materials. Player positions are sent only when the player moves (20 Hz max, plus a 1 Hz heartbeat).
+- Render's free plan sleeps when idle and adds a slow first load. A paid instance in the region closest to your players removes most network lag.
+
+## Adding a clip
+
+Put a video in `client/public/clips/`. Removing its audio is optional, since it always plays muted: `ffmpeg -i in.mp4 -an -movflags +faststart out.mp4`. Then add an entry to `CLIPS` in `shared/clip.js` with its `aspect`, `duration`, `voices` (people talking per scene) and `parts` (back-to-back time ranges).
 
 ## Run it locally
 
@@ -82,6 +102,7 @@ start time, host handoff, signalling relay, clock ping, and the 8-player cap.
 ## Known limits / next steps
 
 - Recordings are kept in server memory per room and vanish when the room closes.
-- Sync accounts for audio output latency but not mic input latency. That is usually under 20 ms; a calibration step would remove it.
+- Sync accounts for audio output latency but not mic input latency (usually under 20 ms).
 - The voice mesh is peer-to-peer. That works for 8 players; an SFU would be needed for more.
-- Not built yet: voting and awards, leaderboard, hand tracking, GLB avatars, more clips. To add a clip, put an entry in `shared/clip.js`. A real video with a voice-free audio track can replace `drawClipFrame` with an HTML5 `<video>` texture driven by the same clip clock.
+- Not built yet: voting and awards, leaderboard, hand tracking, GLB avatars.
+- `bloopers.mp4` is someone else's footage. Keep the repository private, or swap in a clip you have the rights to, before sharing publicly.

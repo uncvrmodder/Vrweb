@@ -6,11 +6,11 @@ export function serverUrl() {
   return location.origin; // production: server also serves the client
 }
 
-export async function connect({ name, code }) {
+export async function connect({ name, code, size }) {
   const client = new Client(serverUrl());
   const room = code
     ? await client.joinById(code.trim().toUpperCase(), { name })
-    : await client.create('dub', { name });
+    : await client.create('dub', { name, size });
   return room;
 }
 

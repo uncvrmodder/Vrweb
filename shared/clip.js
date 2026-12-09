@@ -1,45 +1,55 @@
-// The one playable clip for the MVP: an original cartoon, drawn live in the
-// browser (client/src/clipRenderer.js) with a synthesized music + SFX track
-// that contains no voices (client/src/soundtrack.js).
+// The clips players can dub. Everything server and clients must agree on
+// lives here: the video, its length, and the "parts" — the stretches of the
+// clip where one player gets to talk. Outside your part you're taped up.
 //
-// Everything that has to agree between server and clients lives here:
-// characters, the script and its timing, and the clip length.
+// The video file is played muted (its audio track is removed), so every voice
+// in the show comes from the players.
 
 export const CLIPS = {
-  'midnight-snack': {
-    id: 'midnight-snack',
-    title: 'Midnight Snack',
-    logline: 'A raccoon in a necktie raids the kitchen at 3 a.m.',
-    duration: 43, // seconds
-    characters: [
-      { id: 'gus', name: 'GUS', blurb: 'A grumpy toaster', color: '#e8a33d' },
-      { id: 'pearl', name: 'PEARL', blurb: 'A very dramatic avocado', color: '#7fbf4d' },
-      { id: 'chip', name: 'CHIP', blurb: 'A raccoon "snack inspector"', color: '#8a8fa3' },
-      { id: 'dolores', name: 'DOLORES', blurb: 'The wise old fridge', color: '#6fb7d9' },
-    ],
-    // start/end in seconds of clip time
-    lines: [
-      { c: 'gus', start: 2.5, end: 5.0, text: 'Three a.m. Again. Who keeps opening the fridge?' },
-      { c: 'dolores', start: 5.3, end: 7.8, text: "Not me, sweetie. I'm a fridge. I don't have hands." },
-      { c: 'pearl', start: 8.2, end: 10.5, text: 'Gus! Gus! Something is in the cereal cabinet!' },
-      { c: 'gus', start: 10.8, end: 12.8, text: "If it's the cat again, I'm calling the toaster union." },
-      { c: 'chip', start: 13.2, end: 16.0, text: 'Nobody panic! I am a licensed snack inspector!' },
-      { c: 'pearl', start: 16.4, end: 18.6, text: 'That is a raccoon wearing a tiny necktie.' },
-      { c: 'chip', start: 19.0, end: 21.8, text: "It's a business tie. I'm here on official crumb business." },
-      { c: 'dolores', start: 22.2, end: 24.8, text: 'Wipe your paws, dear. I just defrosted.' },
-      { c: 'gus', start: 25.2, end: 27.6, text: 'Put. The bagel. Down.' },
-      { c: 'chip', start: 28.0, end: 30.8, text: 'This bagel and I have a deep emotional connection.' },
-      { c: 'pearl', start: 31.2, end: 33.6, text: "I can't watch! Somebody hold my pit!" },
-      { c: 'dolores', start: 34.0, end: 36.8, text: 'Fine. Everybody gets a snack. Then everybody goes to bed.' },
-      { c: 'chip', start: 37.2, end: 39.2, text: 'Best. Inspection. Ever.' },
+  bloopers: {
+    id: 'bloopers',
+    title: 'Funniest Bloopers Countdown',
+    video: '/clips/bloopers.mp4',
+    poster: '/clips/bloopers.jpg',
+    aspect: 576 / 1024, // width / height (portrait)
+    duration: 68.0, // seconds
+    voices: 2, // every scene is two people talking: two roles per part
+    parts: [
+      { id: 'p7', name: '#7 I’ll Take It', start: 0.0, end: 7.4, color: '#ff9f43' },
+      { id: 'p6', name: '#6 The Magazine', start: 7.4, end: 19.0, color: '#ff5d73' },
+      { id: 'p5', name: '#5 Belching', start: 19.0, end: 30.6, color: '#7ee081' },
+      { id: 'p4', name: '#4 No Papi', start: 30.6, end: 36.0, color: '#4dd2ff' },
+      { id: 'p3', name: '#3 Mark with a K', start: 36.0, end: 46.5, color: '#c18cff' },
+      { id: 'p2', name: '#2 Aaaalright', start: 46.5, end: 54.6, color: '#ffd23f' },
+      { id: 'p1', name: '#1 Toilet Incident', start: 54.6, end: 68.0, color: '#5ef0d0' },
     ],
   },
 };
 
-export const DEFAULT_CLIP_ID = 'midnight-snack';
+export const DEFAULT_CLIP_ID = 'bloopers';
+export const MAX_PLAYERS = 8;
+export const PLAYER_COLORS = ['#ff5d73', '#4dd2ff', '#ffd23f', '#7ee081', '#c18cff', '#ff9f43', '#5ef0d0', '#ff7ad9'];
+
+// Seconds of countdown before the show / premiere starts.
+export const LEAD_SECONDS = 5;
 
 export function getClip(id) {
   return CLIPS[id] || null;
 }
 
-export const MAX_PLAYERS = 8;
+/** Every role in a clip: one per voice per part. key = 'partId:n' (n from 1). */
+export function rolesOf(clip) {
+  if (!clip) return [];
+  const n = clip.voices || 1;
+  return clip.parts.flatMap((part) => Array.from({ length: n }, (_, i) => ({ key: `${part.id}:${i + 1}`, part, n: i + 1 })));
+}
+
+/** Role keys of one part. */
+export function roleKeys(clip, partId) {
+  return Array.from({ length: clip.voices || 1 }, (_, i) => `${partId}:${i + 1}`);
+}
+
+/** The part playing at clip time t, or null. */
+export function partAt(clip, t) {
+  return clip?.parts.find((p) => t >= p.start && t < p.end) || null;
+}
