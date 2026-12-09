@@ -52,17 +52,20 @@ export function createServer() {
           if (!room) return res.status(404).json({ error: 'Room not found' });
           const err = room.acceptRecording(
             String(req.query.session || ''),
+            String(req.query.role || ''),
             Number(req.query.offset),
             req.body,
             req.headers['content-type'],
+            Number(req.query.score),
+            String(req.query.env || ''),
           );
           if (err) return res.status(400).json({ error: err });
           res.json({ ok: true });
         },
       );
 
-      app.get('/api/recordings/:code/:session', (req, res) => {
-        const audio = roomsByCode.get(req.params.code)?.getAudio(req.params.session);
+      app.get('/api/recordings/:code/:role', (req, res) => {
+        const audio = roomsByCode.get(req.params.code)?.getAudio(req.params.role);
         if (!audio) return res.sendStatus(404);
         res.setHeader('Content-Type', audio.mime);
         res.setHeader('Cache-Control', 'private, max-age=3600');

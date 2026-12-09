@@ -1,10 +1,11 @@
-// Ties everything together: room state -> avatars, screens, voice, the live
-// show (talk only during your parts, taped otherwise) and the premiere.
+// Ties everything together: room state -> avatars, screens, voice chat, the
+// recording booth (play the scene, record along with it, redo, keep), the
+// results with ratings, and the premiere.
 import * as THREE from 'three';
 import { VRButton } from 'three/examples/jsm/webxr/VRButton.js';
-import { CLIPS, getClip, partAt, roleKeys } from '../../shared/clip.js';
+import { CLIPS, getClip, partAt, roleKeys, LEAD_SECONDS } from '../../shared/clip.js';
 import { buildStudio, SEATS, CONSOLES, SCREEN } from './studio.js';
-import { BigScreen, titleCard, sidePanels, bigBadge } from './screen.js';
+import { BigScreen, titleCard, sidePanels, bigBadge, drawCaptionStrip, miniWave } from './screen.js';
 import { Panel, textSprite } from './panel.js';
 import { Avatar, Reactions } from './avatar.js';
 import { Controls } from './controls.js';
@@ -12,8 +13,10 @@ import { VoiceMesh } from './voice.js';
 import { ServerClock, fetchConfig, serverUrl } from './net.js';
 import { gateAndEncode } from './audio.js';
 import { drawConsole, REACTIONS } from './consoleUi.js';
+import { takeEnvelope, scoreTake, verdict, encodeEnv, decodeEnv } from './score.js';
 
 const SEND_HZ = 20;
+const GUIDE_VOLUME = 0.45; // the original's volume while you record along with it
 
 export class Game {
   constructor({ room, audio, hud }) {
@@ -25,8 +28,12 @@ export class Game {
     this.clock = new ServerClock(room);
     this.avatars = new Map();
     this.voiceMuted = false;
-    this.timed = null; // { key, phase, clipStart (ctx time) } for show / premiere
+    this.premiere = null; // { key, clipStart (ctx time) }
+    // Recording booth (local to this player)
+    this.booth = { role: null, mode: 'idle', take: null, error: '' };
+    this.local = null; // { clipStart, part, mode: 'preview' | 'record' | 'playback' }
     this.capture = null;
+    this.volume = null; // the clip's loudness track
     this.lastPhase = null;
     this.lastIds = '';
     this.uiKey = '';
@@ -44,15 +51,20 @@ export class Game {
   get clip() { return getClip(this.state.clipId); }
   get hasMic() { return !!this.audio.mic; }
 
-  /** Clip time (s) of the live show / premiere, on the shared clock. */
+  /** Premiere clip time (s) on the shared clock. */
   clipTime() {
-    if (!this.timed) return -1;
-    return this.audio.ctx.currentTime - this.audio.outputLatency - this.timed.clipStart;
+    if (!this.premiere) return -1;
+    return this.audio.ctx.currentTime - this.audio.outputLatency - this.premiere.clipStart;
+  }
+
+  /** Booth clip time (s, whole-clip time) of what's playing locally. */
+  localTime() {
+    if (!this.local) return null;
+    return this.local.part.start + (this.audio.ctx.currentTime - this.audio.outputLatency - this.local.clipStart);
   }
 
   currentPart() {
-    if (!this.timed) return null;
-    return partAt(this.clip, this.clipTime());
+    return this.premiere ? partAt(this.clip, this.clipTime()) : null;
   }
 
   /** The players voicing a part (two per scene), in role order. */
@@ -61,29 +73,53 @@ export class Game {
     return roleKeys(this.clip, part.id).map((k) => this.state.cast.get(k)).filter(Boolean);
   }
 
-  nextPartFor(id, ct) {
-    return this.clip?.parts.find((p) => p.start > ct && this.voicesOf(p).includes(id)) || null;
-  }
-
   /** Parts (scenes) where this player holds a voice. */
   partsOf(id) {
     return this.clip ? this.clip.parts.filter((p) => this.voicesOf(p).includes(id)) : [];
   }
 
-  /** May this player be heard live right now? */
-  canTalk(id) {
-    const phase = this.state.phase;
-    if (phase !== 'show' && phase !== 'premiere') return true;
-    const ct = this.clipTime();
-    if (ct > this.clip.duration) return true; // show's over: chat freely
-    if (phase === 'premiere' || ct < 0) return false; // recordings are playing / countdown
-    return this.voicesOf(this.currentPart()).includes(id); // both voices of the scene
+  /** This player's roles: [{ key, part, voice }]. */
+  rolesOf(id) {
+    const clip = this.clip;
+    if (!clip) return [];
+    const out = [];
+    for (const part of clip.parts) {
+      roleKeys(clip, part.id).forEach((key, i) => { if (this.state.cast.get(key) === id) out.push({ key, part, voice: i + 1 }); });
+    }
+    return out;
   }
 
-  /** Whose recorded scene is playing in the premiere (their avatars "talk"). */
-  premiereSpeakers() {
-    if (this.state.phase !== 'premiere') return [];
-    return this.voicesOf(this.currentPart());
+  roleByKey(key) {
+    return this.rolesOf(this.myId).find((r) => r.key === key) || null;
+  }
+
+  /** Name of whoever voices `voice` in `part`. */
+  voiceName(part, voice) {
+    const id = this.state.cast.get(`${part.id}:${voice}`);
+    return id === this.myId ? 'YOU' : this.state.players.get(id)?.name || `Voice ${voice}`;
+  }
+
+  /**
+   * May this player be heard live right now? Only outside recording and the
+   * premiere: while people record or watch, everyone's taped up.
+   */
+  canTalk(id) {
+    const phase = this.state.phase;
+    if (phase === 'record') return false;
+    if (phase === 'premiere') return this.clipTime() > this.clip.duration;
+    return true;
+  }
+
+  /** Who looks like they're talking: people in the booth, or the voices on screen. */
+  talkingNow() {
+    const s = this.state;
+    if (s.phase === 'record') {
+      const out = [];
+      s.players.forEach((p, id) => { if (p.booth) out.push(id); });
+      return out;
+    }
+    if (s.phase === 'premiere') return this.voicesOf(this.currentPart());
+    return [];
   }
 
   // ---- setup --------------------------------------------------------------
@@ -137,7 +173,11 @@ export class Game {
     this.reactions = new Reactions(this.scene);
 
     // Your own tape status, floating at the bottom of your view.
-    this.tapeSign = { taped: textSprite('🤐 TAPED: wait for your part', { color: '#ffd23f', height: 0.07 }), talk: textSprite('🎤 YOUR TURN: TALK!', { color: '#7ee081', height: 0.07 }) };
+    this.tapeSign = {
+      taped: textSprite('🤐 TAPED: no talking right now', { color: '#ffd23f', height: 0.07 }),
+      talk: textSprite('🔴 RECORDING: say your lines!', { color: '#ff7a7a', height: 0.07 }),
+      quiet: textSprite('🔇 Voice chat is off while everyone records', { color: '#b9b4d6', height: 0.05 }),
+    };
     for (const s of Object.values(this.tapeSign)) {
       s.position.set(0, -0.28, -0.8);
       s.material.depthTest = false;
@@ -214,7 +254,7 @@ export class Game {
     this.handlePhase();
     this.controls.update(dt);
     this.syncAvatars(dt);
-    this.updateShow();
+    this.updateBooth();
     this.updateScreen();
     this.studio.tick(t);
     this.reactions.tick(dt);
@@ -244,22 +284,22 @@ export class Game {
     this.room.send('move', msg);
   }
 
+
   computeUiKey() {
     const s = this.state;
-    let k = `${s.phase}|${s.hostId}|${s.clipId}|${s.recordings.size}|${this.voiceMuted}|${s.maxPlayers}`;
-    s.players.forEach((p, id) => { k += `|${id}:${p.name}:${p.submitted}:${p.vr}`; });
-    s.cast.forEach((id, part) => { k += `|${part}=${id}`; });
-    if (this.timed) {
-      const ct = this.clipTime();
-      k += `|${this.currentPart()?.id}|${Math.ceil(ct)}|${ct > this.clip.duration}`;
-    }
+    let k = `${s.phase}|${s.hostId}|${s.clipId}|${s.recordings.size}|${this.voiceMuted}|${s.maxPlayers}|${this.booth.role}|${this.booth.mode}|${this.booth.error}|${this.booth.take?.score}`;
+    s.players.forEach((p, id) => { k += `|${id}:${p.name}:${p.submitted}:${p.vr}:${p.booth}`; });
+    s.cast.forEach((id, role) => { k += `|${role}=${id}`; });
+    s.recordings.forEach((r, role) => { k += `|${role}:${r.score}`; });
+    if (this.local) k += `|${Math.ceil(this.localTime() - this.local.part.start)}`;
+    if (this.premiere) k += `|${this.currentPart()?.id}|${Math.ceil(this.clipTime())}`;
     return k;
   }
 
   syncAvatars(dt) {
     const ids = [];
-    const speakers = this.premiereSpeakers();
-    const timed = this.state.phase === 'show' || this.state.phase === 'premiere';
+    const talking = this.talkingNow();
+    const timed = this.state.phase === 'record' || this.state.phase === 'premiere';
     this.state.players.forEach((p, id) => {
       ids.push(id);
       if (id === this.myId) return;
@@ -271,12 +311,12 @@ export class Game {
         const pending = this.pendingStreams?.get(id);
         if (pending) { a.attachVoice(pending); this.pendingStreams.delete(id); }
       }
-      a.update(p, id === this.state.hostId ? '👑' : '');
-      // Muted in game whenever it's not their turn, whatever their client does.
+      a.update(p, p.booth ? '🔴' : id === this.state.hostId ? '👑' : '');
+      // Muted in game whenever talking isn't allowed, whatever their client does.
       const talk = this.canTalk(id);
       a.setVoiceVolume(talk ? 1 : 0);
-      a.fakeTalk = speakers.includes(id);
-      a.setTaped(!talk && !speakers.includes(id));
+      a.fakeTalk = talking.includes(id);
+      a.setTaped(timed && !talk && !talking.includes(id));
       a.tick(dt);
     });
     for (const [id, a] of this.avatars) {
@@ -289,9 +329,11 @@ export class Game {
     }
     const iCanTalk = this.canTalk(this.myId);
     this.voice?.setMuted(this.voiceMuted || !iCanTalk);
-    const showSign = timed && this.clipTime() <= this.clip.duration;
-    this.tapeSign.taped.visible = showSign && !iCanTalk;
-    this.tapeSign.talk.visible = showSign && iCanTalk;
+    const recording = this.local?.mode === 'record';
+    this.tapeSign.talk.visible = recording;
+    const booth = this.state.phase === 'record';
+    this.tapeSign.quiet.visible = booth && !recording && !this.local;
+    this.tapeSign.taped.visible = timed && !booth && !iCanTalk && !(this.state.phase === 'premiere' && this.clipTime() < 0);
   }
 
   handlePhase() {
@@ -301,96 +343,157 @@ export class Game {
       this.lastPhase = s.phase;
       if (prev !== null) this.onPhaseChange(s.phase);
     }
-    if (this.clip) this.screen.load(this.clip);
-    const start = s.phase === 'show' ? s.showStart : s.phase === 'premiere' ? s.premiereStart : 0;
-    const key = start ? `${s.phase}:${s.round}:${start}` : null;
-    if (key !== (this.timed?.key || null)) {
-      this.endTimed();
-      if (key) this.beginTimed(key, s.phase, start);
+    if (this.clip) {
+      this.screen.load(this.clip);
+      if (this.clip.volume && this.volumeFor !== this.clip.id) {
+        this.volumeFor = this.clip.id;
+        fetch(this.clip.volume).then((r) => r.json()).then((v) => { this.volume = v; }).catch(() => {});
+      }
+    }
+    const key = s.phase === 'premiere' && s.premiereStart ? `${s.round}:${s.premiereStart}` : null;
+    if (key !== (this.premiere?.key || null)) {
+      this.audio.stopAll();
+      this.premiere = null;
+      if (key) this.startPremiere(key, s.premiereStart);
     }
   }
 
   onPhaseChange(phase) {
-    const parts = this.partsOf(this.myId).length;
+    const n = this.rolesOf(this.myId).length;
     const msgs = {
       casting: 'Casting time: every scene needs 2 voices. Claim yours at a console!',
-      show: parts ? `The show is starting! You have ${parts} part${parts > 1 ? 's' : ''}. Talk only when it’s your turn.` : 'The show is starting. Enjoy!',
+      record: n ? `Recording time! You have ${n} role${n > 1 ? 's' : ''}. Pick one at a console and press PLAY.` : 'The cast is recording. Hang tight!',
+      results: 'Results are in! 🏆',
       premiere: 'Premiere starting: here’s your dub!',
       wrap: 'That’s a wrap! 👏',
       lobby: 'Back in the green room.',
     };
     if (msgs[phase]) this.hud.toast(msgs[phase], 4500);
+    if (phase !== 'record') {
+      this.stopLocal();
+      this.booth = { role: null, mode: 'idle', take: null, error: '' };
+    }
+    if (phase === 'record' || phase === 'premiere') this.goToSeat();
   }
 
-  // ---- show + premiere timing ----------------------------------------------
-  async beginTimed(key, phase, startMs) {
+  // ---- recording booth ------------------------------------------------------
+  /** The role shown in the booth: the selected one, else the first without a kept take. */
+  boothRole() {
+    const mine = this.rolesOf(this.myId);
+    return mine.find((r) => r.key === this.booth.role) || mine.find((r) => !this.state.recordings.has(r.key)) || mine[0] || null;
+  }
+
+  selectRole(key) {
+    if (['countdown', 'recording', 'uploading'].includes(this.booth.mode)) return;
+    this.stopLocal();
+    this.booth = { role: key, mode: 'idle', take: null, error: '' };
+  }
+
+  /** Start local playback of a scene. mode: preview (original sound), record (guide sound + mic), playback (your take). */
+  async startLocal(mode) {
+    const role = this.boothRole();
+    if (!role || this.state.phase !== 'record') return;
+    this.stopLocal();
     await this.audio.resume();
-    const ctx = this.audio.ctx;
-    const clipStart = ctx.currentTime + (startMs - this.clock.now()) / 1000;
-    this.timed = { key, phase, clipStart, uploaded: false };
-    this.goToSeat();
-
-    if (phase === 'show' && this.partsOf(this.myId).length) {
-      if (this.audio.mic) {
-        try { this.capture = await this.audio.startCapture(); } catch (e) { console.error(e); }
-      }
-      if (!this.capture) this.hud.toast('No microphone: your parts will be silent.', 5000);
-    }
-
-    if (phase === 'premiere') {
-      const recs = [];
-      this.state.recordings.forEach((r) => recs.push({ url: r.url, offset: r.offset }));
-      await Promise.all(recs.map(async (r) => {
-        try {
-          const res = await fetch(serverUrl() + r.url);
-          const buf = await this.audio.decode(await res.arrayBuffer());
-          if (this.timed?.key === key) this.audio.schedule(buf, clipStart + r.offset, 1.4);
-        } catch (e) {
-          console.warn('Could not load a recording', e);
-        }
-      }));
-    }
-  }
-
-  endTimed() {
-    if (this.capture) { this.capture.stop(); this.capture = null; }
-    this.audio.stopAll();
-    this.timed = null;
-  }
-
-  updateShow() {
-    const tm = this.timed;
-    if (!tm || tm.phase !== 'show' || tm.uploaded) return;
-    if (this.clipTime() < this.clip.duration + 0.4) return;
-    tm.uploaded = true;
-    if (this.partsOf(this.myId).length) this.uploadTake(tm);
-  }
-
-  async uploadTake(tm) {
-    const windows = this.partsOf(this.myId);
-    let blob, offset;
-    if (this.capture) {
-      const res = this.capture.stop();
-      this.capture = null;
-      // clip time of capture sample 0, as the performer heard/saw it
-      const zeroAt = res.startTime - tm.clipStart - this.audio.outputLatency;
-      ({ blob, offset } = gateAndEncode(res.chunks, res.sampleRate, zeroAt, windows));
-    } else {
-      ({ blob, offset } = gateAndEncode([new Float32Array(128)], 48000, 0, windows)); // silent placeholder
-    }
-    const url = `${serverUrl()}/api/recordings/${this.state.code}?session=${encodeURIComponent(this.myId)}&offset=${offset.toFixed(4)}`;
-    for (let attempt = 0; attempt < 3; attempt++) {
+    const lead = mode === 'record' ? 3.2 : 0.4;
+    const clipStart = this.audio.ctx.currentTime + lead;
+    this.booth.role = role.key;
+    if (mode === 'record') {
       try {
-        const r = await fetch(url, { method: 'POST', body: blob, headers: { 'Content-Type': 'audio/wav' } });
-        if (r.ok) return;
-        console.warn('upload refused', await r.text());
-        return;
+        this.capture = await this.audio.startCapture();
       } catch (e) {
-        console.warn('upload failed, retrying', e);
-        await new Promise((res) => setTimeout(res, 1000));
+        this.booth.error = 'No microphone: allow the mic and reload to record.';
+        return;
       }
+      this.room.send('booth', { role: role.key });
     }
-    this.hud.toast('Couldn’t upload your take.', 5000);
+    if (mode === 'playback' && this.booth.take) {
+      this.audio.schedule(this.booth.take.buffer, clipStart + (this.booth.take.offset - role.part.start), 1.3);
+    }
+    this.screen.setSound(mode !== 'playback', mode === 'record' ? GUIDE_VOLUME : 1);
+    this.local = { clipStart, part: role.part, role, mode };
+    this.booth.mode = mode === 'record' ? 'countdown' : mode === 'preview' ? 'playing' : 'playback';
+    this.booth.error = '';
+  }
+
+  stopLocal() {
+    if (this.capture) { this.capture.stop(); this.capture = null; this.room.send('booth', { role: '' }); }
+    this.audio.stopAll();
+    this.local = null;
+    this.screen.setSound(false);
+  }
+
+  updateBooth() {
+    if (!this.local) return;
+    const t = this.localTime();
+    const { part, mode } = this.local;
+    if (this.booth.mode === 'countdown' && t >= part.start) this.booth.mode = 'recording';
+    if (t > part.end + 0.4) {
+      if (mode === 'record') this.finishTake();
+      else { this.stopLocal(); this.booth.mode = this.booth.take ? 'review' : 'idle'; }
+    }
+  }
+
+  async finishTake() {
+    const { clipStart, role } = this.local;
+    const res = this.capture.stop();
+    this.capture = null;
+    this.room.send('booth', { role: '' });
+    this.local = null;
+    this.screen.setSound(false);
+    if (res.startTime === null || !res.chunks.length) {
+      this.booth = { ...this.booth, mode: 'idle', error: 'No audio was captured. Check your microphone.' };
+      return;
+    }
+    // clip time of capture sample 0, as the performer heard / saw it
+    const zeroAt = role.part.start + (res.startTime - clipStart - this.audio.outputLatency);
+    const { blob, offset } = gateAndEncode(res.chunks, res.sampleRate, zeroAt, [role.part]);
+    const flat = new Float32Array(res.chunks.reduce((n, c) => n + c.length, 0));
+    let o = 0;
+    for (const c of res.chunks) { flat.set(c, o); o += c.length; }
+    const env = takeEnvelope(flat, res.sampleRate, zeroAt, role.part.start, role.part.end);
+    const score = scoreTake(env, role.part, role.voice, this.volume);
+    const buffer = await this.audio.decode(await blob.arrayBuffer());
+    this.booth = { role: role.key, mode: 'review', error: '', take: { blob, offset, env, score, buffer } };
+  }
+
+  async keepTake() {
+    const role = this.boothRole();
+    const take = this.booth.take;
+    if (!role || !take) return;
+    this.stopLocal();
+    this.booth.mode = 'uploading';
+    const q = new URLSearchParams({ session: this.myId, role: role.key, offset: take.offset.toFixed(4), score: take.score.toFixed(2), env: encodeEnv(take.env) });
+    try {
+      const r = await fetch(`${serverUrl()}/api/recordings/${this.state.code}?${q}`, { method: 'POST', body: take.blob, headers: { 'Content-Type': 'audio/wav' } });
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.statusText);
+      // move on to the next role that still needs a take
+      const next = this.rolesOf(this.myId).find((x) => x.key !== role.key && !this.state.recordings.has(x.key));
+      this.booth = { role: next ? next.key : role.key, mode: 'idle', take: null, error: '' };
+      this.hud.toast(`Kept! ${take.score.toFixed(2)}%: ${verdict(take.score)}`, 3500);
+    } catch (e) {
+      this.booth = { ...this.booth, mode: 'review', error: `Upload failed: ${e.message}` };
+    }
+  }
+
+  // ---- premiere -----------------------------------------------------------
+  async startPremiere(key, startMs) {
+    this.stopLocal();
+    await this.audio.resume();
+    const clipStart = this.audio.ctx.currentTime + (startMs - this.clock.now()) / 1000;
+    this.premiere = { key, clipStart };
+    this.goToSeat();
+    const recs = [];
+    this.state.recordings.forEach((r) => recs.push({ url: r.url, offset: r.offset }));
+    await Promise.all(recs.map(async (r) => {
+      try {
+        const res = await fetch(serverUrl() + r.url);
+        const buf = await this.audio.decode(await res.arrayBuffer());
+        if (this.premiere?.key === key) this.audio.schedule(buf, clipStart + r.offset, 1.4);
+      } catch (e) {
+        console.warn('Could not load a recording', e);
+      }
+    }));
   }
 
   // ---- clicks from consoles -----------------------------------------------
@@ -405,7 +508,14 @@ export class Game {
       case 'clip': return this.room.send('chooseClip', { clipId: arg });
       case 'claim': return this.room.send('claim', { role: arg });
       case 'startShow': return this.room.send('startShow');
-      case 'forcePremiere': return this.room.send('forcePremiere');
+      case 'role': return this.selectRole(arg);
+      case 'play': return this.startLocal('preview');
+      case 'record': return this.startLocal('record');
+      case 'playback': return this.startLocal('playback');
+      case 'stop': this.stopLocal(); this.booth.mode = this.booth.take ? 'review' : 'idle'; return;
+      case 'keep': return this.keepTake();
+      case 'forceResults': return this.room.send('forceResults');
+      case 'watchAll': return this.room.send('watchAll');
       case 'watchAgain': return this.room.send('watchAgain');
       case 'newRound': return this.room.send('newRound');
       case 'react': return this.react(Number(arg));
@@ -419,67 +529,162 @@ export class Game {
   // ---- big screen -----------------------------------------------------------
   updateScreen() {
     const s = this.state, clip = this.clip, sc = this.screen;
-    const name = (id) => (id === this.myId ? 'YOU' : s.players.get(id)?.name || '—');
+    const pname = (id) => (id === this.myId ? 'YOU' : s.players.get(id)?.name || '—');
     const color = (id) => s.players.get(id)?.color || '#999';
 
-    if ((s.phase === 'show' || s.phase === 'premiere') && clip && this.timed) {
-      const ct = this.clipTime();
+    if (s.phase === 'record' && clip) {
+      const role = this.boothRole();
+      sc.layout(true);
       sc.showVideo(true);
-      sc.follow(ct, clip.duration);
+      if (!role) { // audience while others record
+        sc.hold(clip.parts[0].start + 1);
+        sc.draw(`RA|${s.recordings.size}`, (ctx) => sidePanels(ctx, sc.videoFrac, [['RECORDING', '#ff2a45', 34], ['The cast is in the booth', '#fff', 26]], [[`Takes kept: ${s.recordings.size}/${s.cast.size}`, '#ffd23f', 30]]));
+        sc.drawStrip('RA', (ctx, W, H) => drawCaptionStrip(ctx, W, H, { role: 'You’re in the audience this round', status: '🤐 taped while others record' }));
+        return;
+      }
+      const t = this.localTime();
+      if (this.local) sc.follow(t, role.part.start, role.part.end); else sc.hold(role.part.start);
+      const len = `${Math.round(role.part.end - role.part.start)}s clip`;
+      const take = this.booth.take || (s.recordings.get(role.key) && { score: s.recordings.get(role.key).score, env: decodeEnv(s.recordings.get(role.key).env) });
+      const mode = this.booth.mode;
+      const status = {
+        idle: ['Press PLAY to watch', '#aaa'], playing: ['▶ Watch + listen', '#4dd2ff'], countdown: ['Get ready…', '#ffd23f'],
+        recording: ['🔴 RECORDING', '#ff4f6a'], review: [`${take?.score?.toFixed(2)}%`, '#ff4fd8'], playback: ['▶ Your take', '#ff4fd8'], uploading: ['Saving…', '#aaa'],
+      }[mode] || ['', '#aaa'];
+      const kept = s.recordings.get(role.key);
+      const left = [['YOUR ROLE', '#aaa', 24], [`Voice ${role.voice}`, '#ffd23f', 40], [role.part.name, '#fff', 28], [len, '#aaa', 24]];
+      let right;
+      if (mode === 'countdown') right = [['RECORDING IN', '#fff', 28], [String(Math.max(1, Math.ceil(role.part.start - t))), '#ff2a45', 110]];
+      else if (mode === 'review' && take) right = [['YOUR RATING', '#aaa', 24], [`${take.score.toFixed(2)}%`, '#ff4fd8', 54], [verdict(take.score), '#fff', 28]];
+      else if (kept && mode === 'idle') right = [['KEPT ✓', '#7ee081', 30], [`${kept.score.toFixed(2)}%`, '#ff4fd8', 44], ['Press RECORD to redo', '#aaa', 22]];
+      else right = [['YOU SAY', '#aaa', 24], ...role.part.lines.filter((l) => l.v === role.voice).slice(0, 3).map((l) => [`“${l.text}”`, '#fff', 22])];
+      sc.draw(`R|${role.key}|${mode}|${right.map((r) => r[0]).join('/')}`, (ctx) => sidePanels(ctx, sc.videoFrac, left, right, mode === 'recording' || mode === 'countdown' ? '#ff2a45' : '#4dd2ff'));
+      const tq = t == null ? 'idle' : Math.round(t * 20);
+      sc.drawStrip(`R|${role.key}|${mode}|${tq}|${!!this.volume}|${take?.score}`, (ctx, W, H) => drawCaptionStrip(ctx, W, H, {
+        role: `YOUR ROLE: Voice ${role.voice} · ${role.part.name}`,
+        status: mode === 'idle' ? len : status[0], statusColor: status[1],
+        part: role.part, t: this.local ? t : null, myVoice: role.voice,
+        names: { 1: this.voiceName(role.part, 1), 2: this.voiceName(role.part, 2) },
+        volume: this.volume, env: (mode === 'review' || mode === 'playback' || (kept && mode === 'idle')) ? take?.env : null,
+      }));
+      return;
+    }
+
+    if (s.phase === 'premiere' && clip && this.premiere) {
+      const ct = this.clipTime();
+      sc.layout(true);
+      sc.showVideo(true);
+      sc.setSound(false);
+      sc.follow(ct, 0, clip.duration);
       const cur = partAt(clip, ct);
-      const curVoices = this.voicesOf(cur);
       const next = clip.parts.find((p) => p.start > Math.max(0, ct));
-      const nextVoices = this.voicesOf(next);
-      const names = (ids) => ids.map((id) => [`🎤 ${name(id)}`, color(id), 34]);
-      const label = s.phase === 'show' ? '🔴 LIVE' : '🎬 PREMIERE';
-      const myTurn = s.phase === 'show' && curVoices.includes(this.myId);
-      const key = `T|${s.phase}|${cur?.id}|${curVoices}|${next?.id}|${nextVoices}|${Math.ceil(next ? next.start - ct : 0)}|${ct < 0 ? Math.ceil(-ct) : ''}|${ct > clip.duration}`;
-      sc.draw(key, (ctx) => {
+      const names = (part) => (part ? [1, 2].map((v) => [`🎤 ${this.voiceName(part, v)}`, color(s.cast.get(`${part.id}:${v}`)), 30]) : []);
+      sc.draw(`P|${cur?.id}|${next?.id}|${ct < 0 ? Math.ceil(-ct) : ''}|${ct > clip.duration}`, (ctx) => {
         let left, right;
         if (ct < 0) {
-          left = [[label, '#ff2a45', 34], ['STARTS IN', '#fff', 30], [String(Math.ceil(-ct)), '#ffd23f', 110]];
-          right = [['FIRST UP', '#aaa', 26], [clip.parts[0].name, '#fff', 30], ...names(this.voicesOf(clip.parts[0]))];
+          left = [['🎬 PREMIERE', '#ff2a45', 34], ['STARTS IN', '#fff', 30], [String(Math.ceil(-ct)), '#ffd23f', 110]];
+          right = [['FIRST UP', '#aaa', 26], [clip.parts[0].name, '#fff', 30], ...names(clip.parts[0])];
         } else if (ct > clip.duration) {
-          left = [[label, '#ff2a45', 34], ['THAT’S THE SHOW!', '#ffd23f', 40]];
-          right = [[s.phase === 'show' ? 'Saving takes…' : 'Thanks for watching', '#fff', 28]];
+          left = [['🎬 PREMIERE', '#ff2a45', 34], ['THAT’S A WRAP!', '#ffd23f', 40]];
+          right = [['Thanks for watching', '#fff', 28]];
         } else {
-          left = [[label, '#ff2a45', 34], ['NOW', '#aaa', 26], [cur?.name || '', '#fff', 30], ...names(curVoices)];
-          right = next
-            ? [['UP NEXT', '#aaa', 26], [next.name, '#fff', 30], ...names(nextVoices), [`in ${Math.ceil(next.start - ct)}s`, '#ffd23f', 34]]
-            : [['LAST ONE!', '#ffd23f', 34]];
+          left = [['🎬 PREMIERE', '#ff2a45', 34], ['NOW', '#aaa', 26], [cur?.name || '', '#fff', 30], ...names(cur)];
+          right = next ? [['UP NEXT', '#aaa', 26], [next.name, '#fff', 30], ...names(next)] : [['LAST ONE!', '#ffd23f', 34]];
         }
         sidePanels(ctx, sc.videoFrac, left, right);
-        if (myTurn) bigBadge(ctx, sc.videoFrac, 'YOUR TURN: TALK!', '#7ee081');
       });
+      const tq = Math.round(ct * 20);
+      sc.drawStrip(`P|${cur?.id}|${tq}`, (ctx, W, H) => drawCaptionStrip(ctx, W, H, {
+        role: cur ? cur.name : '', status: cur ? `${this.voiceName(cur, 1)} + ${this.voiceName(cur, 2)}` : '',
+        part: cur, t: cur ? ct : null, myVoice: cur ? roleKeys(clip, cur.id).findIndex((k) => s.cast.get(k) === this.myId) + 1 : 0,
+        names: cur ? { 1: this.voiceName(cur, 1), 2: this.voiceName(cur, 2) } : {},
+      }));
       return;
     }
 
     if (s.phase === 'casting' && clip) {
+      sc.layout(false);
       sc.showVideo(true);
+      sc.setSound(false);
       sc.loop();
       let castKey = '';
-      s.cast.forEach((id, part) => { castKey += `${part}=${id}:${s.players.get(id)?.name};`; });
+      s.cast.forEach((id, role) => { castKey += `${role}=${id}:${s.players.get(id)?.name};`; });
       sc.draw(`C|${castKey}`, (ctx) => {
         const right = clip.parts.map((p) => {
           const ids = roleKeys(clip, p.id).map((k) => s.cast.get(k));
           const filled = ids.filter(Boolean).length;
-          return [`${p.name}: ${ids.map((id) => (id ? name(id) : 'open')).join(' + ')}`, filled === ids.length ? '#7ee081' : filled ? '#ffd23f' : '#888', 18];
+          return [`${p.name}: ${ids.map((id) => (id ? pname(id) : 'open')).join(' + ')}`, filled === ids.length ? '#7ee081' : filled ? '#ffd23f' : '#888', 18];
         });
-        sidePanels(ctx, sc.videoFrac, [['NOW CASTING', '#ff2a45', 34], [clip.title, '#fff', 30], ['Claim parts at a console', '#aaa', 24]], right);
+        sidePanels(ctx, sc.videoFrac, [['NOW CASTING', '#ff2a45', 34], [clip.title, '#fff', 30], ['Every scene is 2 people talking. Claim a voice at a console.', '#aaa', 22]], right);
       });
       return;
     }
 
     sc.stop();
     sc.showVideo(false);
-    if (s.phase === 'wrap' && clip) {
+    sc.layout(false);
+    if (s.phase === 'results' && clip) {
+      let k = 'RES';
+      s.recordings.forEach((r, role) => { k += `|${role}:${r.score}`; });
+      sc.draw(k + !!this.volume, (ctx) => this.drawResults(ctx));
+    } else if (s.phase === 'wrap' && clip) {
       let k = 'W';
-      s.cast.forEach((id, part) => { k += `|${part}=${id}`; });
-      sc.draw(k, (ctx) => titleCard(ctx, [['STARRING', '#fff', 32], ...[...new Set(s.cast.values())].map((id) => [`${s.players.get(id)?.name || 'someone who left'}: ${this.partsOf(id).map((p) => p.name.split(' ')[0]).join(', ')}`, color(id), 28])]));
+      s.recordings.forEach((r, role) => { k += `|${role}:${r.score}`; });
+      sc.draw(k, (ctx) => titleCard(ctx, [['STARRING', '#fff', 32], ...this.leaderboard().map((row, i) => [`${i === 0 ? '🏆 ' : ''}${row.name}: ${row.avg.toFixed(2)}%`, row.color, 28])]));
     } else {
       const waiting = s.maxPlayers - s.players.size;
       sc.draw(`L|${s.code}|${s.players.size}|${s.maxPlayers}`, (ctx) => titleCard(ctx, [[`Room code: ${s.code}`, '#fff', 34], [`${s.players.size} of ${s.maxPlayers} joined`, '#ffd23f', 30], [waiting > 0 ? `Waiting for ${waiting} more…` : 'Everyone’s here! The host picks a clip at a console.', '#ccc', 26]]));
     }
+  }
+
+  /** Average score per player, best first. */
+  leaderboard() {
+    const by = new Map();
+    this.state.recordings.forEach((r) => {
+      const row = by.get(r.sessionId) || { name: r.playerName, color: this.state.players.get(r.sessionId)?.color || '#999', total: 0, n: 0 };
+      row.total += r.score; row.n++;
+      by.set(r.sessionId, row);
+    });
+    return [...by.values()].map((r) => ({ ...r, avg: r.total / r.n })).sort((a, b) => b.avg - a.avg);
+  }
+
+  /** Results card: overall rating + every scene's two takes with waveforms. */
+  drawResults(ctx) {
+    const s = this.state, clip = this.clip;
+    ctx.fillStyle = '#1626d6';
+    ctx.fillRect(0, 0, 1024, 576);
+    ctx.fillStyle = 'rgba(255,255,255,0.3)';
+    ctx.fillRect(0, 58, 1024, 2);
+    ctx.fillStyle = '#fff';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = '40px system-ui, sans-serif';
+    ctx.fillText('Results', 512, 30);
+    const scores = [...s.recordings.values()].map((r) => r.score);
+    const overall = scores.length ? scores.reduce((a, b) => a + b, 0) / scores.length : 0;
+    ctx.font = 'bold 52px system-ui, sans-serif';
+    ctx.fillText(`${overall.toFixed(2)}%`, 512, 100);
+    ctx.font = '34px system-ui, sans-serif';
+    ctx.fillText(verdict(overall), 512, 148);
+    const rowH = 56, y0 = 186;
+    clip.parts.forEach((part, i) => {
+      const y = y0 + i * rowH;
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#fff';
+      ctx.font = 'bold 20px system-ui, sans-serif';
+      ctx.fillText(part.name, 16, y + rowH / 2 - 4);
+      [1, 2].forEach((v) => {
+        const key = `${part.id}:${v}`;
+        const rec = s.recordings.get(key);
+        const x = 250 + (v - 1) * 390;
+        ctx.fillStyle = s.players.get(s.cast.get(key))?.color || '#bbb';
+        ctx.font = '18px system-ui, sans-serif';
+        ctx.fillText(`${rec ? rec.playerName.slice(0, 10) : '—'}`, x, y + 14);
+        ctx.fillStyle = '#fff';
+        ctx.fillText(rec ? `Score: ${rec.score.toFixed(2)}` : 'no take', x, y + 36);
+        miniWave(ctx, x + 120, y + 4, 250, rowH - 12, part, this.volume, rec ? decodeEnv(rec.env) : null);
+      });
+    });
   }
 
   dispose() {

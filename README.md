@@ -1,9 +1,9 @@
 # Dub Night Live (WebXR MVP)
 
 A multiplayer WebXR party game. 2–8 friends meet in a late-night TV studio,
-split a muted video into parts, and dub it live. You can only talk during your
-own part, and everyone else gets tape over their mouth. Then everyone watches
-the finished dub together on the big screen.
+split a video into 2-person scenes, and each record their voices over it in a
+recording booth. Every take gets a rating, then everyone checks the results and
+watches the finished dub together on the big screen.
 
 Runs in desktop browsers and in the Meta Quest browser. Desktop and VR players
 share the same rooms.
@@ -12,9 +12,14 @@ share the same rooms.
 
 1. **Create a room:** the host picks how many people are coming (2–8), and the room fills to that size. In the lobby the host can change it with the + / − buttons, but never below the number of people already there. Everyone talks freely in the lobby.
 2. **Casting:** the clip is split into 7 scenes, and every scene is 2 people talking, so each scene has **Voice 1** and **Voice 2**. Players claim voices. A player can be in several scenes, but the 2 voices of a scene must be 2 different people. When the show starts, open voices are handed out evenly.
-3. **The live show:** the video plays muted for everyone at the same moment. During a scene, its 2 voices are untaped and can hear each other. Everyone else has tape over their mouth and is muted in game. Each player's mic is recorded during their own scenes and uploaded when the show ends.
-4. **Premiere:** everyone is moved to the seats, and the video plays again with all the recorded voices. The 2 avatars of the scene that's playing "talk", while live mics stay taped.
-5. **Wrap:** free chat again, and the host can choose to watch again or start a new round.
+3. **Recording booth:** each player works through their own roles at a console, in any order.
+   - **Play clip** plays the scene with its original sound, so you can learn the lines. The caption strip under the video shows your role, how long the scene is, what to say, and the video's volume (your lines are shaded).
+   - **Record** gives a 3-second countdown, then plays the scene with the original sound turned down as a guide while your mic records, so you can talk along with it.
+   - After a take you get a **rating** (how well your talking lines up with your lines, and how close your loudness is to the original). **Redo** to try again, **Play back** to hear it, **Keep** to send it in.
+   - Voice chat is off during this phase.
+4. **Results:** when every role has a kept take (or the host skips ahead), the big screen shows the overall %, a verdict like "Don't quit your day job!", and every take's score and waveform. The host presses **Watch all the clips**.
+5. **Premiere:** everyone is moved to the seats, and the video plays again with all the recorded voices. The 2 avatars of the scene that's playing "talk", while live mics stay taped.
+6. **Wrap:** free chat again, and the host can choose to watch again or start a new round.
 
 ## What's in it
 
@@ -24,9 +29,10 @@ share the same rooms.
 | Rooms of 2–8 + room codes | Colyseus room with a 4-letter code (`server/DubRoom.js`); invite links use `?room=ABCD` |
 | Avatars | Original cartoon beans: googly eyes, a mouth that moves with your voice, one of 8 hats, and X-shaped tape when muted (`client/src/avatar.js`) |
 | Voice chat | Peer-to-peer WebRTC audio placed in 3D (`client/src/voice.js`). Muting is enforced twice: your own client turns off your mic, and every other client turns your volume to zero when it isn't your turn |
-| Clip | `client/public/clips/bloopers.mp4`, with its audio removed. Its parts and timings are in `shared/clip.js` |
+| Clip | `client/public/clips/bloopers.mp4`, with its original sound (used in the booth). Its scenes, lines and timings are in `shared/clip.js`, and its volume curve in `bloopers.volume.json` |
 | Big screen | The portrait video plays as a video texture, kept in sync by nudging playback speed. Side panels show who's on now and who's next (`client/src/screen.js`) |
-| Recording | An AudioWorklet captures the mic on the audio clock. Only your parts are kept, as a small 16 kHz WAV with its exact clip offset (`client/src/audio.js`) |
+| Recording | An AudioWorklet captures the mic on the audio clock. Only your scene is kept, as a small 16 kHz WAV with its exact clip offset (`client/src/audio.js`) |
+| Ratings | Each take is scored from 0–100%: 70% timing (talking during your lines) and 30% loudness match with the original (`client/src/score.js`) |
 | Reactions | 😂 👏 😮 🔥: keys 1–4 on desktop, A/B/X/Y on Quest, or console buttons |
 
 ## Performance notes
@@ -39,7 +45,7 @@ share the same rooms.
 
 ## Adding a clip
 
-Put a video in `client/public/clips/`. Removing its audio is optional, since it always plays muted: `ffmpeg -i in.mp4 -an -movflags +faststart out.mp4`. Then add an entry to `CLIPS` in `shared/clip.js` with its `aspect`, `duration`, `voices` (people talking per scene) and `parts` (back-to-back time ranges).
+Put a video in `client/public/clips/`. Keep its audio (the booth plays it): `ffmpeg -i in.mp4 -movflags +faststart out.mp4`. Then add an entry to `CLIPS` in `shared/clip.js` with its `aspect`, `duration`, `voices` (people talking per scene) and `parts` (back-to-back time ranges).
 
 ## Run it locally
 

@@ -17,8 +17,8 @@ async function until(fn, ms = 3000) {
   }
   throw new Error('timed out waiting for condition');
 }
-const upload = (code, session, offset = 1.5, body = new Uint8Array(2000).fill(1)) =>
-  fetch(`${BASE}/api/recordings/${code}?session=${session}&offset=${offset}`, { method: 'POST', body, headers: { 'content-type': 'audio/wav' } });
+const upload = (code, session, role, offset = 1.5, body = new Uint8Array(2000).fill(1)) =>
+  fetch(`${BASE}/api/recordings/${code}?session=${session}&role=${encodeURIComponent(role)}&offset=${offset}&score=46.19&env=0,10,80,30`, { method: 'POST', body, headers: { 'content-type': 'audio/wav' } });
 
 test.before(async () => {
   server = createServer();
@@ -40,6 +40,10 @@ test('clip parts cover the clip in order, two voices each', () => {
   assert.equal(partAt(clip, 20).id, 'p5');
   assert.equal(partAt(clip, 99), null);
   assert.equal(rolesOf(clip).length, 14, 'two voices per scene');
+  for (const p of clip.parts) {
+    assert.ok(p.lines.length > 0, `${p.id} has captions`);
+    for (const l of p.lines) assert.ok(l.start >= p.start && l.end <= p.end && [1, 2].includes(l.v), `${p.id} line inside its scene`);
+  }
 });
 
 test('full round: codes, casting, auto-assign, show uploads, premiere', async () => {
@@ -84,26 +88,47 @@ test('full round: codes, casting, auto-assign, show uploads, premiere', async ()
   assert.equal(host.state.phase, 'casting');
 
   host.send('startShow');
-  await until(() => host.state.phase === 'show');
+  await until(() => host.state.phase === 'record');
   assert.equal(host.state.cast.size, 14, 'every role in all 7 scenes assigned');
   for (const p of getClip('bloopers').parts) {
     assert.notEqual(host.state.cast.get(`${p.id}:1`), host.state.cast.get(`${p.id}:2`), `two different voices in ${p.id}`);
   }
-  // Full-precision epoch ms (float32 would be off by minutes).
-  assert.ok(Math.abs(host.state.showStart - (Date.now() + 5000)) < 500);
 
-  // Unknown sessions can't upload.
-  assert.equal((await upload(code, 'nobody')).status, 400);
-  assert.equal((await upload(code, host.sessionId, 2.25)).status, 200);
-  await until(() => host.state.recordings.has(host.sessionId));
-  assert.equal(host.state.phase, 'show'); // still waiting for guest
-  assert.equal((await upload(code, guest.sessionId, 1.5)).status, 200);
+  // Booth status only for your own roles.
+  const hostRoles = [...host.state.cast.entries()].filter(([, id]) => id === host.sessionId).map(([r]) => r);
+  const guestRoles = [...host.state.cast.entries()].filter(([, id]) => id === guest.sessionId).map(([r]) => r);
+  host.send('booth', { role: hostRoles[0] });
+  await until(() => host.state.players.get(host.sessionId).booth === hostRoles[0]);
+  host.send('booth', { role: guestRoles[0] });
+  await wait(150);
+  assert.equal(host.state.players.get(host.sessionId).booth, '');
+
+  // Uploads: only for your own role; redoing a take replaces it.
+  assert.equal((await upload(code, 'nobody', hostRoles[0])).status, 400);
+  assert.equal((await upload(code, guest.sessionId, hostRoles[0])).status, 400);
+  assert.equal((await upload(code, host.sessionId, hostRoles[0], 1.0)).status, 200);
+  assert.equal((await upload(code, host.sessionId, hostRoles[0], 1.25)).status, 200);
+  await until(() => host.state.recordings.get(hostRoles[0])?.offset === 1.25);
+  assert.match(host.state.recordings.get(hostRoles[0]).url, /t=2$/);
+  for (const r of hostRoles.slice(1)) assert.equal((await upload(code, host.sessionId, r, 2)).status, 200);
+  await until(() => host.state.players.get(host.sessionId).submitted);
+  assert.equal(host.state.phase, 'record'); // still waiting for guest
+  for (const r of guestRoles) assert.equal((await upload(code, guest.sessionId, r, 3)).status, 200);
+  // Everyone kept their takes: results (with ratings) come before the premiere.
+  await until(() => host.state.phase === 'results');
+  assert.ok(Math.abs(host.state.recordings.get(guestRoles[0]).score - 46.19) < 0.01);
+  assert.equal(host.state.recordings.get(guestRoles[0]).env, '0,10,80,30');
+  guest.send('watchAll'); // host only
+  await wait(150);
+  assert.equal(host.state.phase, 'results');
+  host.send('watchAll');
   await until(() => host.state.phase === 'premiere');
+  // Full-precision epoch ms (float32 would be off by minutes).
   assert.ok(Math.abs(host.state.premiereStart - (Date.now() + 5000)) < 500);
-  assert.equal(host.state.recordings.get(host.sessionId).offset, 2.25);
-  assert.equal(host.state.recordings.get(guest.sessionId).playerName, 'Guesty');
+  assert.equal(host.state.recordings.size, 14);
+  assert.equal(host.state.recordings.get(guestRoles[0]).playerName, 'Guesty');
 
-  const dl = await fetch(BASE + host.state.recordings.get(guest.sessionId).url);
+  const dl = await fetch(BASE + host.state.recordings.get(guestRoles[0]).url);
   assert.equal(dl.status, 200);
   assert.equal((await dl.arrayBuffer()).byteLength, 2000);
 

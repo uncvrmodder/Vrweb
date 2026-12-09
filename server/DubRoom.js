@@ -7,7 +7,6 @@ export const roomsByCode = new Map();
 
 const CODE_LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ'; // no I / O
 const MAX_RECORDING_BYTES = 8 * 1024 * 1024;
-const UPLOAD_GRACE_MS = 20000; // how long after the show we wait for stragglers
 
 function makeCode() {
   for (let i = 0; i < 1000; i++) {
@@ -99,19 +98,30 @@ export class DubRoom extends Room {
     this.onMessage('startShow', (client) => {
       if (!this.isHost(client) || this.state.phase !== 'casting') return;
       this.autoAssign();
-      this.state.players.forEach((p) => { p.submitted = false; });
+      this.state.players.forEach((p) => { p.submitted = false; p.booth = ''; });
       this.state.recordings.clear();
       this.audio.clear();
       this.state.round++;
-      this.state.showStart = Date.now() + LEAD_SECONDS * 1000;
-      this.state.phase = 'show';
-      const clip = this.clip();
-      const showEnd = LEAD_SECONDS * 1000 + clip.duration * 1000;
-      this.later(showEnd + UPLOAD_GRACE_MS, () => { if (this.state.phase === 'show') this.startPremiere(); });
+      this.state.phase = 'record';
     });
 
-    this.onMessage('forcePremiere', (client) => {
-      if (!this.isHost(client) || this.state.phase !== 'show') return;
+    // Which role a player is recording right now (drives their avatar's tape).
+    this.onMessage('booth', (client, m) => {
+      const p = this.state.players.get(client.sessionId);
+      if (!p || this.state.phase !== 'record') return;
+      const role = typeof m?.role === 'string' ? m.role : '';
+      p.booth = role && this.state.cast.get(role) === client.sessionId ? role : '';
+    });
+
+    // Host skips ahead to the results without waiting for every take.
+    this.onMessage('forceResults', (client) => {
+      if (!this.isHost(client) || this.state.phase !== 'record' || this.state.recordings.size === 0) return;
+      this.showResults();
+    });
+
+    // From the results screen, the host starts the premiere of all the clips.
+    this.onMessage('watchAll', (client) => {
+      if (!this.isHost(client) || this.state.phase !== 'results') return;
       this.startPremiere();
     });
 
@@ -154,7 +164,7 @@ export class DubRoom extends Room {
       const next = this.state.players.keys().next();
       this.state.hostId = next.done ? '' : next.value;
     }
-    if (this.state.phase === 'show') this.checkAllSubmitted();
+    if (this.state.phase === 'record') this.checkAllSubmitted();
   }
 
   onDispose() {
@@ -198,17 +208,21 @@ export class DubRoom extends Room {
   resetRound() {
     this.clearTimers();
     this.state.cast.clear();
-    this.state.players.forEach((p) => { p.submitted = false; });
+    this.state.players.forEach((p) => { p.submitted = false; p.booth = ''; });
     this.state.recordings.clear();
     this.audio.clear();
-    this.state.showStart = 0;
     this.state.premiereStart = 0;
   }
 
+  /** Results as soon as every role held by someone still here has a kept take. */
   checkAllSubmitted() {
-    const cast = [...this.castIds()];
-    if (cast.length === 0) { this.startPremiere(); return; }
-    if (cast.every((id) => this.state.players.get(id).submitted)) this.startPremiere();
+    const open = [...this.state.cast.entries()].filter(([role, id]) => this.state.players.has(id) && !this.state.recordings.has(role));
+    if (open.length === 0 && this.state.recordings.size > 0) this.showResults();
+  }
+
+  showResults() {
+    this.state.players.forEach((p) => { p.booth = ''; });
+    this.state.phase = 'results';
   }
 
   startPremiere() {
@@ -217,33 +231,37 @@ export class DubRoom extends Room {
     this.clearTimers();
     this.state.premiereStart = Date.now() + LEAD_SECONDS * 1000;
     this.state.phase = 'premiere';
+    this.state.players.forEach((p) => { p.booth = ''; });
     this.later(LEAD_SECONDS * 1000 + clip.duration * 1000 + 1500, () => {
       if (this.state.phase === 'premiere') this.state.phase = 'wrap';
     });
   }
 
-  /** Called by the HTTP upload route. Returns an error string or null. */
-  acceptRecording(sessionId, offset, buf, mime) {
-    if (this.state.phase !== 'show') return 'not recording';
+  /** Called by the HTTP upload route when a player keeps a take. Returns an error string or null. */
+  acceptRecording(sessionId, role, offset, buf, mime, score = 0, env = '') {
+    if (this.state.phase !== 'record') return 'not recording';
     const p = this.state.players.get(sessionId);
     if (!p) return 'unknown player';
-    if (!this.castIds().has(sessionId)) return 'not in the cast';
+    if (this.state.cast.get(role) !== sessionId) return 'not your role';
     if (!buf?.length || buf.length > MAX_RECORDING_BYTES) return 'bad size';
-    if (!Number.isFinite(offset) || Math.abs(offset) > 120) return 'bad offset';
+    if (!Number.isFinite(offset) || offset < -5 || offset > 200) return 'bad offset';
 
-    const take = (this.audio.get(sessionId)?.take || 0) + 1;
-    this.audio.set(sessionId, { buf, mime: mime || 'audio/wav', take });
+    const take = (this.audio.get(role)?.take || 0) + 1;
+    this.audio.set(role, { buf, mime: mime || 'audio/wav', take });
     const rec = new Recording();
+    rec.sessionId = sessionId;
     rec.playerName = p.name;
     rec.offset = offset;
-    rec.url = `/api/recordings/${this.state.code}/${sessionId}?r=${this.state.round}&t=${take}`;
-    this.state.recordings.set(sessionId, rec);
-    p.submitted = true;
+    rec.score = Number.isFinite(score) ? Math.min(100, Math.max(0, score)) : 0;
+    rec.env = /^[0-9,]{0,2000}$/.test(env) ? env : '';
+    rec.url = `/api/recordings/${this.state.code}/${encodeURIComponent(role)}?r=${this.state.round}&t=${take}`;
+    this.state.recordings.set(role, rec);
+    p.submitted = [...this.state.cast.entries()].every(([r, id]) => id !== sessionId || this.state.recordings.has(r));
     this.checkAllSubmitted();
     return null;
   }
 
-  getAudio(sessionId) {
-    return this.audio.get(sessionId) || null;
+  getAudio(role) {
+    return this.audio.get(role) || null;
   }
 }
