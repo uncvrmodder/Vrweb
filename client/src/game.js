@@ -2,6 +2,7 @@
 // recording booth (play the scene, record along with it, redo, keep), the
 // results with ratings, and the premiere.
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { VRButton } from 'three/examples/jsm/webxr/VRButton.js';
 import { CLIPS, getClip, partAt, roleKeys, voiceLabel, LEAD_SECONDS } from '../../shared/clip.js';
 import { buildStudio, SEATS, CONSOLES, SCREEN, DRESSING, MAPS, DEFAULT_MAP } from './studio.js';
@@ -14,7 +15,7 @@ import { VoiceMesh } from './voice.js';
 import { ServerClock, fetchConfig, serverUrl } from './net.js';
 import { gateAndEncode } from './audio.js';
 import { drawConsole, drawDressing, REACTIONS } from './consoleUi.js';
-import { takeEnvelope, scoreTake, verdict, encodeEnv, decodeEnv } from './score.js';
+import { takeEnvelope, scoreTake, verdict, encodeEnv, decodeEnv, myLines } from './score.js';
 
 const SEND_HZ = 20;
 const LINE_PAD = 0.12; // seconds of the original kept either side of your lines
@@ -153,7 +154,7 @@ export class Game {
     document.body.appendChild(vrButton);
 
     this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.05, 60);
+    this.camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.05, 200);
     this.listener = new THREE.AudioListener();
     this.camera.add(this.listener);
 
@@ -169,15 +170,24 @@ export class Game {
     this.consoles = CONSOLES.map((c) => {
       const p = new Panel({ width: 2.0, height: 1.125, draw: (ctx, P) => drawConsole(ctx, P, this) });
       p.onClick = (id) => this.handleClick(id);
+      // a rounded pedestal with a glowing trim, the screen in a soft bezel
       const stand = new THREE.Group();
-      const pole = new THREE.Mesh(new THREE.BoxGeometry(0.25, 1.0, 0.25), new THREE.MeshLambertMaterial({ color: '#222' }));
-      pole.position.y = 0.5;
-      const back = new THREE.Mesh(new THREE.BoxGeometry(2.1, 1.2, 0.06), new THREE.MeshLambertMaterial({ color: '#111' }));
-      back.position.set(0, 1.55, -0.04);
+      const dark = new THREE.MeshLambertMaterial({ color: '#1c1a24' });
+      const base = new THREE.Mesh(new RoundedBoxGeometry(0.9, 0.08, 0.6, 2, 0.03), dark);
+      base.position.y = 0.04;
+      const pole = new THREE.Mesh(new RoundedBoxGeometry(0.22, 1.0, 0.22, 2, 0.05), dark);
+      pole.position.y = 0.55;
+      const strip = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.9, 0.01), new THREE.MeshBasicMaterial({ color: '#ff5d73', toneMapped: false }));
+      strip.position.set(0, 0.55, -0.115);
+      const back = new THREE.Mesh(new RoundedBoxGeometry(2.16, 1.26, 0.08, 2, 0.04), dark);
+      back.position.set(0, 1.55, -0.05);
       back.rotation.x = -0.25;
+      const glow = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.02, 0.02), strip.material);
+      glow.position.set(0, 0.93, -0.18);
+      glow.rotation.x = -0.25;
       p.mesh.position.set(0, 1.55, 0);
       p.mesh.rotation.x = -0.25;
-      stand.add(pole, back, p.mesh);
+      stand.add(base, pole, strip, back, glow, p.mesh);
       stand.position.set(c.x, 0, c.z);
       stand.rotation.y = c.ry;
       this.scene.add(stand);
@@ -220,9 +230,10 @@ export class Game {
 
   async initNetwork() {
     const room = this.room;
-    room.onMessage('voteResult', ({ clipId, votes, tie }) => {
+    room.onMessage('voteResult', ({ clipId, votes, tie, random }) => {
       const clip = getClip(clipId);
       if (!clip) return;
+      if (random) { this.hud.toast(`🎲 Random won! Tonight’s clip: ${clip.title}!`, 5000); return; }
       const why = votes === 0 ? 'Nobody voted, so it’s a surprise!' : tie ? `Tied at ${votes}, and the coin flip picked it!` : `${votes} vote${votes > 1 ? 's' : ''}`;
       this.hud.toast(`🗳 The vote is in: ${clip.title}! (${why})`, 5000);
     });
@@ -494,11 +505,14 @@ export class Game {
     }
     // clip time of capture sample 0, as the performer heard / saw it
     const zeroAt = role.part.start + (res.startTime - clipStart - this.audio.outputLatency);
-    const { blob, offset } = gateAndEncode(res.chunks, res.sampleRate, zeroAt, [role.part]);
+    // keep only your own lines (with a little air around them): the rest of
+    // the scene is silent in your take, so nothing leaks over your partner
+    const mine = myLines(role.part, role.voice);
+    const { blob, offset } = gateAndEncode(res.chunks, res.sampleRate, zeroAt, mine);
     const flat = new Float32Array(res.chunks.reduce((n, c) => n + c.length, 0));
     let o = 0;
     for (const c of res.chunks) { flat.set(c, o); o += c.length; }
-    const env = takeEnvelope(flat, res.sampleRate, zeroAt, role.part.start, role.part.end);
+    const env = takeEnvelope(flat, res.sampleRate, zeroAt, role.part.start, role.part.end, myLines(role.part, role.voice, 0.25));
     const score = scoreTake(env, role.part, role.voice, this.volume);
     const buffer = await this.audio.decode(await blob.arrayBuffer());
     this.booth = { role: role.key, mode: 'review', error: '', take: { blob, offset, env, score, buffer } };
@@ -595,7 +609,9 @@ export class Game {
 
   /** A dressing-room button: 'color:#hex', 'look:3', 'eyes:1', 'body:2', 'extra:4' or 'random'. */
   customize(arg) {
-    const cur = this.myLook();
+    // build on the look we last asked for, not the server's copy, so quick
+    // clicks don't undo each other while the server catches up
+    const cur = this.pendingLook || this.myLook();
     if (!cur) return;
     let next;
     if (arg === 'random') next = randomLook();
@@ -607,6 +623,7 @@ export class Game {
     next = cleanLook(next);
     if (!next.color) next.color = cur.color;
     localStorage.setItem('dnl-look', JSON.stringify(next));
+    this.pendingLook = next;
     this.room.send('customize', next);
   }
 
@@ -623,8 +640,11 @@ export class Game {
   /** The preview of you, spinning on the dressing-room turntable. */
   updateMannequin(dt, t) {
     this.restoreLook();
-    const look = this.myLook();
-    if (!look) return;
+    const server = this.myLook();
+    if (!server) return;
+    const p = this.pendingLook;
+    if (p && ['color', 'look', 'eyes', 'body', 'extra'].every((k) => p[k] === server[k])) this.pendingLook = null;
+    const look = this.pendingLook || server; // show your change straight away
     const m = DRESSING.mannequin;
     const fake = { ...look, name: 'You', gorilla: false, hands: false, x: m.x, y: 1.62, z: m.z, yaw: t * 0.6, pitch: 0 };
     if (!this.mannequin) {
@@ -807,6 +827,9 @@ export class Game {
         s.players.forEach((p) => { if (p.vote === clip.id) voters.push(p.color); });
         return { title: clip.title, poster: this.poster(clip), votes: voters.length, voters, leading: voters.length > 0 && voters.length === top, info: `${clip.parts.length} scenes · ${Math.round(clip.duration)}s` };
       });
+      const rv = [];
+      s.players.forEach((p) => { if (p.vote === 'random') rv.push(p.color); });
+      cards.push({ title: '🎲 Random', dice: true, votes: rv.length, voters: rv, leading: rv.length > 0 && rv.length === top, info: 'a surprise clip' });
       const voted = [...s.players.values()].filter((p) => p.vote).length;
       const footer = `Room ${s.code} · ${s.players.size}/${s.maxPlayers} joined${waiting > 0 ? ` · waiting for ${waiting} more` : ''} · ${voted} voted`;
       sc.draw(`V|${footer}|${cards.map((c) => c.voters.join(',')).join('/')}|${this.postersLoaded}`, (ctx) => voteBoard(ctx, cards, footer));
@@ -815,7 +838,7 @@ export class Game {
 
   /** Votes per clip id in the lobby. */
   voteTally() {
-    const tally = new Map(this.clips.map((c) => [c.id, 0]));
+    const tally = new Map([...this.clips.map((c) => c.id), 'random'].map((id) => [id, 0]));
     this.state.players.forEach((p) => { if (tally.has(p.vote)) tally.set(p.vote, tally.get(p.vote) + 1); });
     return tally;
   }

@@ -6,6 +6,7 @@ import { CLIPS, getClip, rolesOf, roleKeys, MAX_PLAYERS, PLAYER_COLORS, LEAD_SEC
 // Room code -> live room, so the HTTP upload route can find a room.
 export const roomsByCode = new Map();
 
+const RANDOM = 'random'; // the 🎲 Random vote
 const MAP_IDS = ['studio', 'rooftop', 'beach']; // see client/src/studio.js
 const CODE_LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ'; // no I / O
 const MAX_RECORDING_BYTES = 8 * 1024 * 1024;
@@ -97,25 +98,29 @@ export class DubRoom extends Room {
     this.onMessage('vote', (client, m) => {
       if (this.state.phase !== 'lobby') return;
       const p = this.state.players.get(client.sessionId);
-      const clip = getClip(m?.clipId);
-      if (!p || !clip) return;
-      p.vote = p.vote === clip.id ? '' : clip.id;
+      // a clip id, or 'random' (the 🎲 button: if it wins, a random clip is picked)
+      const id = m?.clipId === RANDOM ? RANDOM : getClip(m?.clipId)?.id;
+      if (!p || !id) return;
+      p.vote = p.vote === id ? '' : id;
     });
 
     // Host closes the vote: the clip with the most votes wins (a tie is a coin
     // flip between the leaders, and no votes at all picks any clip).
     this.onMessage('lockVote', (client) => {
       if (!this.isHost(client) || this.state.phase !== 'lobby') return;
-      const tally = new Map(Object.keys(CLIPS).map((id) => [id, 0]));
+      const tally = new Map([...Object.keys(CLIPS), RANDOM].map((id) => [id, 0]));
       this.state.players.forEach((p) => { if (tally.has(p.vote)) tally.set(p.vote, tally.get(p.vote) + 1); });
       const top = Math.max(...tally.values());
       const leaders = [...tally.keys()].filter((id) => tally.get(id) === top);
-      const winner = leaders[Math.floor(Math.random() * leaders.length)];
+      const pick = (list) => list[Math.floor(Math.random() * list.length)];
+      let winner = pick(leaders);
+      const random = winner === RANDOM;
+      if (random) winner = pick(Object.keys(CLIPS));
       this.resetRound();
       this.state.players.forEach((p) => { p.vote = ''; });
       this.state.clipId = winner;
       this.state.phase = 'casting';
-      this.broadcast('voteResult', { clipId: winner, votes: top, tie: leaders.length > 1 && top > 0 });
+      this.broadcast('voteResult', { clipId: winner, votes: top, tie: leaders.length > 1 && top > 0, random });
     });
 
     // Toggle a role. A player may hold several roles, a role has one player,

@@ -108,20 +108,23 @@ export function drawConsole(ctx, P, g) {
     ctx.textAlign = 'left'; ctx.fillStyle = '#fff'; ctx.font = 'bold 24px system-ui, sans-serif';
     ctx.fillText('🗳 Vote for tonight’s clip:', 520, 198);
     const top = Math.max(0, ...tally.values());
-    // one column for up to 4 clips, two up to 10, three beyond that
-    const cols = g.clips.length > 10 ? 3 : g.clips.length > 4 ? 2 : 1;
-    const rowsN = Math.ceil(g.clips.length / cols);
-    const bw = [480, 236, 155][cols - 1], bh = [60, 66, 52][cols - 1], step = bh + (cols > 2 ? 4 : 6);
-    for (const [i, clip] of g.clips.entries()) {
+    // one column for up to 4 clips, then 2, 3 or 4 columns as the list grows
+    const items = [...g.clips, { id: 'random', title: '🎲 Random', random: true }];
+    const cols = items.length > 15 ? 4 : items.length > 10 ? 3 : items.length > 4 ? 2 : 1;
+    const rowsN = Math.ceil(items.length / cols);
+    const bw = [480, 236, 155, 115][cols - 1], bh = [60, 66, 52, 52][cols - 1], step = bh + (cols > 2 ? 4 : 6);
+    const gap = cols > 3 ? 6 : cols > 2 ? 7 : 8;
+    for (const [i, clip] of items.entries()) {
       const votes = tally.get(clip.id) || 0;
       const mine = myVote === clip.id;
       const lead = votes > 0 && votes === top;
-      const x = 520 + (i % cols) * (bw + (cols > 2 ? 7 : 8)), by = 212 + Math.floor(i / cols) * step;
+      const x = 520 + (i % cols) * (bw + gap), by = 212 + Math.floor(i / cols) * step;
+      const len = clip.random ? 'surprise!' : `${Math.round(clip.duration)}s`;
       const label = cols > 1
-        ? `${mine ? '✓ ' : ''}${clip.title}\n🗳 ${votes}${lead ? ' 🔥' : ''} · ${Math.round(clip.duration)}s`
-        : `${mine ? '✓ ' : ''}${clip.title} · ${Math.round(clip.duration)}s   🗳 ${votes}${lead ? ' 🔥' : ''}`;
+        ? `${mine ? '✓ ' : ''}${clip.title}\n🗳 ${votes}${lead ? ' 🔥' : ''} · ${len}`
+        : `${mine ? '✓ ' : ''}${clip.title} · ${len}   🗳 ${votes}${lead ? ' 🔥' : ''}`;
       P.button(`vote:${clip.id}`, x, by, bw, bh, label,
-        { color: mine ? '#ffd23f' : '#2b2546', text: mine ? '#141024' : '#fff', font: `bold ${cols > 2 ? 15 : cols > 1 ? 18 : clip.title.length > 22 ? 20 : 22}px system-ui, sans-serif` });
+        { color: mine ? '#ffd23f' : clip.random ? '#5b3fa8' : '#2b2546', text: mine ? '#141024' : '#fff', font: `bold ${cols > 3 ? 14 : cols > 2 ? 15 : cols > 1 ? 18 : clip.title.length > 22 ? 20 : 22}px system-ui, sans-serif` });
     }
     const y = 212 + rowsN * step + 2;
     if (isHost) {

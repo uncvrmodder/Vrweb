@@ -77,7 +77,7 @@ test('full round: codes, casting, auto-assign, show uploads, premiere', async ()
   host.send('lockVote');
   await until(() => host.state.phase === 'casting' && result);
   assert.equal(host.state.clipId, 'bloopers');
-  assert.deepEqual(result, { clipId: 'bloopers', votes: 2, tie: false });
+  assert.deepEqual(result, { clipId: 'bloopers', votes: 2, tie: false, random: false });
   assert.equal(hp.vote, '');
 
   // One player per role; two voices of a scene must be different players;
@@ -208,6 +208,23 @@ test('dressing room looks and the host’s map pick sync to everyone', async () 
   host.send('chooseMap', { mapId: 'nowhere' });
   host.send('chooseMap', { mapId: 'rooftop' });
   await until(() => guest.state.mapId === 'rooftop');
+  await host.leave(); await guest.leave();
+});
+
+test('the 🎲 Random vote picks a random clip when it wins', async () => {
+  const host = await new Client(BASE).create('dub', { name: 'Hosty' });
+  const guest = await new Client(BASE).joinById(host.roomId, { name: 'Guesty' });
+  await until(() => host.state.players?.size === 2);
+  let result = null;
+  host.onMessage('voteResult', (m) => { result = m; });
+  host.send('vote', { clipId: 'random' });
+  guest.send('vote', { clipId: 'random' });
+  await until(() => host.state.players.get(guest.sessionId).vote === 'random');
+  host.send('lockVote');
+  await until(() => host.state.phase === 'casting' && result);
+  assert.equal(result.random, true);
+  assert.ok(CLIPS[host.state.clipId], 'a real clip was picked');
+  assert.equal(result.clipId, host.state.clipId);
   await host.leave(); await guest.leave();
 });
 

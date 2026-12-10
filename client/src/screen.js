@@ -191,12 +191,12 @@ export function voteBoard(ctx, cards, footer) {
   ctx.fillStyle = '#ffd23f';
   ctx.font = 'bold 44px Georgia, serif';
   ctx.fillText('VOTE FOR TONIGHT’S CLIP', INFO_W / 2, 56);
-  // one row for up to 4 clips, two rows beyond that
-  const n = cards.length, gap = 16;
-  const rows = n > 4 ? 2 : 1, cols = Math.ceil(n / rows);
+  // one row for up to 4 clips, two rows up to 14, three beyond that
+  const n = cards.length, gap = n > 14 ? 10 : 16;
+  const rows = n > 14 ? 3 : n > 4 ? 2 : 1, cols = Math.ceil(n / rows);
   const cw = Math.min(230, (INFO_W - gap * (cols + 1)) / cols);
   const ch = (INFO_H - 80 - 40 - gap * (rows - 1)) / rows;
-  const ph = ch - (rows > 1 ? 66 : 110); // poster height
+  const ph = ch - (rows > 2 ? 44 : rows > 1 ? 66 : 110); // poster height
   cards.forEach((c, i) => {
     const row = Math.floor(i / cols), col = i % cols;
     const inRow = Math.min(cols, n - row * cols);
@@ -206,7 +206,12 @@ export function voteBoard(ctx, cards, footer) {
     roundRect(ctx, x - 5, top - 5, cw + 10, ch + 4, 14); ctx.fill();
     ctx.fillStyle = '#0d0a1a';
     ctx.fillRect(x, top, cw, ph);
-    if (c.poster) {
+    if (c.dice) {
+      ctx.font = `${Math.min(cw, ph) * 0.6}px system-ui, sans-serif`;
+      ctx.textBaseline = 'middle';
+      ctx.fillText('🎲', x + cw / 2, top + ph / 2);
+      ctx.textBaseline = 'alphabetic';
+    } else if (c.poster) {
       // fit the poster inside the box, keeping its shape
       const k = Math.min(cw / c.poster.naturalWidth, ph / c.poster.naturalHeight);
       const w = c.poster.naturalWidth * k, h = c.poster.naturalHeight * k;
@@ -215,15 +220,15 @@ export function voteBoard(ctx, cards, footer) {
     const dark = c.leading;
     ctx.textAlign = 'center';
     ctx.fillStyle = dark ? '#141024' : '#fff';
-    ctx.font = `bold ${cols > 5 ? 16 : rows > 1 ? 19 : 24}px system-ui, sans-serif`;
-    ctx.fillText(c.title, x + cw / 2, top + ph + (rows > 1 ? 24 : 32), cw - 8);
-    let y = top + ph + (rows > 1 ? 52 : 96);
+    ctx.font = `bold ${rows > 2 ? 15 : cols > 5 ? 16 : rows > 1 ? 19 : 24}px system-ui, sans-serif`;
+    ctx.fillText(c.title, x + cw / 2, top + ph + (rows > 2 ? 17 : rows > 1 ? 24 : 32), cw - 8);
+    let y = top + ph + (rows > 2 ? 38 : rows > 1 ? 52 : 96);
     if (rows === 1) {
       ctx.font = '18px system-ui, sans-serif';
       ctx.fillStyle = dark ? '#3a2a00' : '#bbb';
       ctx.fillText(c.info, x + cw / 2, top + ph + 56);
     }
-    ctx.font = `bold ${rows > 1 ? 24 : 30}px system-ui, sans-serif`;
+    ctx.font = `bold ${rows > 2 ? 18 : rows > 1 ? 24 : 30}px system-ui, sans-serif`;
     ctx.fillStyle = dark ? '#141024' : '#ffd23f';
     ctx.fillText(`🗳 ${c.votes}`, x + cw / 2 - 30, y);
     c.voters.slice(0, 8).forEach((col2, k) => {
