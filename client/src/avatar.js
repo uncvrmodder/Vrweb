@@ -5,8 +5,12 @@
 import * as THREE from 'three';
 import { textSprite } from './panel.js';
 import { NO_HAT } from '../../shared/looks.js';
+import { makePopcorn } from './popcorn.js';
 
 const tmp = new THREE.Vector3();
+const tmp2 = new THREE.Vector3();
+const UP = new THREE.Vector3(0, 1, 0);
+const SEAT_Y = 0.55; // top of a theatre seat cushion
 
 // Cartoon shading: three flat tones instead of a smooth gradient, plus a dark
 // "inverted hull" outline around the body parts.
@@ -186,6 +190,12 @@ export class Avatar {
     this.level = 0;
     this.taped = false;
     this.fakeTalk = false; // animate the mouth without live audio (premiere)
+    this.seated = false; // sitting in a theatre seat (the premiere)
+    this.hasPopcorn = false;
+    this.popcorn = makePopcorn();
+    this.popcorn.scale.setScalar(1.35);
+    this.popcorn.visible = false;
+    this.group.add(this.popcorn);
     this.t = Math.random() * 10;
     this.applyLook(player);
   }
@@ -336,6 +346,8 @@ export class Avatar {
       const a = new THREE.Mesh(G.arm, skinDark);
       a.position.set(s * 0.34, -0.42, 0);
       a.rotation.z = s * 0.35;
+      // the shoulder the arm swings from (the capsule's top end)
+      a.userData.shoulder = new THREE.Vector3(0, 0.21, 0).applyEuler(a.rotation).add(a.position);
       outline(a, 1.14, 1.04, 1.14);
       mitten(a, s, -0.22);
       vis.add(a);
@@ -384,7 +396,9 @@ export class Avatar {
 
     const headY = this.noLegs ? Math.max(0.95, c.y) : Math.max(1.0, c.y); // gorillas sit low
     this.bean.position.set(c.x, headY, c.z);
-    this.bean.rotation.set(0, c.yaw, 0);
+    // sitting, you can only twist so far round in the seat (seats face the screen, yaw 0)
+    const yaw = this.seated ? THREE.MathUtils.clamp(Math.atan2(Math.sin(c.yaw), Math.cos(c.yaw)), -1.1, 1.1) : c.yaw;
+    this.bean.rotation.set(0, yaw, 0);
 
     // legs reach from the bean to the floor
     const hip = headY - 0.9;
@@ -393,10 +407,23 @@ export class Avatar {
     this.legs.forEach((l, i) => {
       l.visible = !this.noLegs;
       const side = i ? 1 : -1;
-      l.position.set(c.x + s.x * side * 0.13, legLen / 2 + 0.04, c.z + s.z * side * 0.13);
-      l.scale.set(1, Math.max(0.1, legLen - 0.04) / 0.45, 1);
       const shoe = this.shoes[i];
       shoe.visible = !this.noLegs;
+      if (this.seated) {
+        // knees forward over the seat edge, feet on the floor (seats face the screen, -z)
+        tmp.set(c.x + side * 0.14, SEAT_Y, c.z - 0.12); // hip
+        tmp2.set(c.x + side * 0.16, 0.08, c.z - 0.55); // ankle
+        const len = tmp.distanceTo(tmp2);
+        l.position.copy(tmp).add(tmp2).multiplyScalar(0.5);
+        l.quaternion.setFromUnitVectors(UP, tmp.sub(tmp2).normalize());
+        l.scale.set(1, Math.max(0.1, len - 0.04) / 0.45, 1);
+        shoe.position.set(tmp2.x, 0, tmp2.z - 0.02);
+        shoe.rotation.y = 0;
+        return;
+      }
+      l.quaternion.identity();
+      l.position.set(c.x + s.x * side * 0.13, legLen / 2 + 0.04, c.z + s.z * side * 0.13);
+      l.scale.set(1, Math.max(0.1, legLen - 0.04) / 0.45, 1);
       shoe.position.set(c.x + s.x * side * 0.13, 0, c.z + s.z * side * 0.13);
       shoe.rotation.y = c.yaw;
     });
@@ -428,8 +455,31 @@ export class Avatar {
     });
     this.arms.forEach((a, i) => {
       a.visible = !this.handsData;
-      a.rotation.x = Math.sin(this.t * 2 + i * Math.PI) * 0.08;
+      const s = i ? 1 : -1;
+      let rx = Math.sin(this.t * 2 + i * Math.PI) * 0.08, rz = s * 0.35;
+      if (this.hasPopcorn) {
+        // both mittens on the bucket; the left one dips in for a handful now and then
+        const p = ((this.t + this.id.length) % 4.5) / 4.5;
+        const dip = p < 0.3 ? Math.sin((p / 0.3) * Math.PI) : 0;
+        rx = i ? 1.0 : 0.95 + dip * 0.55;
+        rz = i ? -0.05 : 0.1 + dip * 0.25;
+      }
+      a.rotation.set(rx, 0, rz);
+      if (a.userData.shoulder) a.position.copy(tmp.set(0, -0.21, 0).applyEuler(a.rotation).add(a.userData.shoulder));
     });
+    // the popcorn bucket: on your lap, or in your right hand in VR
+    this.popcorn.visible = this.hasPopcorn;
+    if (this.hasPopcorn) {
+      if (this.handsData) {
+        this.popcorn.position.copy(this.hands[1].position).y -= 0.2;
+        this.popcorn.rotation.set(0, c.yaw, 0);
+      } else {
+        const sx = this.vis?.scale.x || 1;
+        tmp.set(0, this.seated ? SEAT_Y - headY + 0.04 : -0.85, -0.3 * sx - 0.06).applyAxisAngle(UP, yaw);
+        this.popcorn.position.set(c.x + tmp.x, headY + tmp.y, c.z + tmp.z);
+        this.popcorn.rotation.set(0, yaw, 0);
+      }
+    }
 
     // voice level -> mouth + ring
     let level = 0;

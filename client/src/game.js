@@ -5,7 +5,8 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { VRButton } from 'three/examples/jsm/webxr/VRButton.js';
 import { CLIPS, getClip, partAt, roleKeys, voiceLabel, LEAD_SECONDS } from '../../shared/clip.js';
-import { buildStudio, SEATS, CONSOLES, SCREEN, DRESSING, MAPS, DEFAULT_MAP } from './studio.js';
+import { buildStudio, makeDimmer, SEATS, CONSOLES, SCREEN, DRESSING, MAPS, DEFAULT_MAP } from './studio.js';
+import { makePopcorn } from './popcorn.js';
 import { cleanLook, randomLook } from '../../shared/looks.js';
 import { BigScreen, voteBoard, titleCard, sidePanels, bigBadge, drawCaptionStrip, miniWave } from './screen.js';
 import { Panel, textSprite } from './panel.js';
@@ -31,6 +32,10 @@ function voicesAt(part, t) {
 }
 const GUIDE_VOLUME = 0.45; // the original's volume while you record along with it
 const FADE = 0.15; // how far the original's volume moves per frame (a quick crossfade)
+// Movie mode for the premiere: lights out, everyone seated with popcorn, a bigger, closer screen.
+const DARK = 0.1; // how bright the room is with the lights off
+const SEAT_DEPTH = 0.42; // how far back from the seat's spot you sit (into the chair)
+const THEATER_SCREEN = { y: SCREEN.y - 0.3, z: -6.0, scale: 1.35 };
 
 export class Game {
   constructor({ room, audio, hud }) {
@@ -53,6 +58,11 @@ export class Game {
     this.uiKey = '';
     this.lastPose = null;
     this.lastPoseAt = 0;
+    this.theater = false; // movie mode (premiere) on?
+    this.theaterK = 0; // 0..1, how far the screen has grown
+    this.dim = 1; // room brightness, 1 = lights on
+    this.lightsAt = -10; // when the lights last switched (for the flicker)
+    this.munchT = 0;
 
     this.initThree();
     this.initNetwork();
@@ -202,6 +212,23 @@ export class Game {
     this.scene.add(this.dressing.mesh);
     this.mannequin = null; // built once we know our own look
     this.controls.setTargets([...this.consoles.map((p) => p.mesh), this.dressing.mesh]);
+    this.consoleDim = makeDimmer({ traverse: (fn) => this.consoles.forEach((p) => p.mesh.parent.traverse(fn)) });
+
+    // movie mode: the screen's light on the audience, and your own bucket of popcorn
+    this.screenLight = new THREE.DirectionalLight('#aab6ff', 0);
+    this.screenLight.position.set(0, SCREEN.y, SCREEN.z + 1);
+    this.screenLight.target.position.set(0, 1, 3);
+    this.scene.add(this.screenLight, this.screenLight.target);
+    this.screenHome = this.screen.group.position.clone();
+    this.myPopcorn = makePopcorn();
+    this.myPopcorn.visible = false;
+    this.controls.onEmptyClick = () => this.munch();
+    this.controls.onSeatedMove = () => {
+      const now = performance.now();
+      if (now - (this.seatToastAt || 0) < 5000) return;
+      this.seatToastAt = now;
+      this.hud.toast('🍿 You’re in your seat until the show is over!', 3000);
+    };
     this.reactions = new Reactions(this.scene);
 
     // Your own tape status, floating at the bottom of your view.
@@ -280,7 +307,85 @@ export class Game {
 
   goToSeat() {
     const s = SEATS[(this.me?.seat || 0) % SEATS.length];
-    this.controls.placeAt(s.x, s.z, 0, SCREEN.z);
+    if (this.controls.seated) this.controls.sit(s.x, s.z + SEAT_DEPTH, 0, SCREEN.z);
+    else this.controls.placeAt(s.x, s.z, 0, SCREEN.z);
+  }
+
+  // ---- movie mode (the premiere) --------------------------------------------
+  /**
+   * When the premiere starts the lights go out with a big clunk, everyone is
+   * sat down in their seat (no walking off) holding a bucket of popcorn, and
+   * the screen grows and moves closer. When the clip ends, the lights come
+   * back on and you can get up again.
+   */
+  updateTheater(dt, t) {
+    const s = this.state;
+    const on = s.phase === 'premiere' && !!this.premiere && !!this.clip && this.clipTime() < this.clip.duration + 0.3;
+    if (on !== this.theater) {
+      this.theater = on;
+      this.lightsAt = t;
+      this.audio.sfx(this.audio.sound(on ? 'lightsOff' : 'lightsOn'), 0.8);
+      if (on) {
+        const seat = SEATS[(this.me?.seat || 0) % SEATS.length];
+        this.controls.sit(seat.x, seat.z + SEAT_DEPTH, 0, SCREEN.z);
+        this.hud.toast('🍿 Lights out! Sit back and enjoy the show. (Click or E to munch)', 5000);
+      } else {
+        this.controls.stand();
+        this.goToSeat(); // step out in front of the seat
+      }
+    }
+    // lights: off drops most of the way at the clunk, then the bulbs fade out;
+    // on flickers a couple of times before settling
+    const since = t - this.lightsAt;
+    let target;
+    if (on) target = since < 0.06 ? 1 : DARK;
+    else target = since < 0.07 ? 0.55 : since < 0.15 ? 0.2 : since < 0.22 ? 0.8 : since < 0.3 ? 0.45 : 1;
+    const rate = on ? (since < 0.12 ? 1 : 1 - Math.exp(-dt * 3.5)) : (since < 0.3 ? 1 : 1 - Math.exp(-dt * 8));
+    if (on && since >= 0.06 && since < 0.12) this.dim = Math.min(this.dim, 0.4);
+    this.dim += (target - this.dim) * rate;
+    this.studio.setDim?.(this.dim);
+    this.consoleDim(this.dim);
+    this.screenLight.intensity = (1 - this.dim) * 1.1;
+
+    // the screen grows towards the audience
+    this.theaterK += ((on ? 1 : 0) - this.theaterK) * (1 - Math.exp(-dt * 2.2));
+    const k = this.theaterK * this.theaterK * (3 - 2 * this.theaterK); // smooth
+    const g = this.screen.group;
+    g.position.set(0, THREE.MathUtils.lerp(this.screenHome.y, THEATER_SCREEN.y, k), THREE.MathUtils.lerp(this.screenHome.z, THEATER_SCREEN.z, k));
+    g.scale.setScalar(THREE.MathUtils.lerp(1, THEATER_SCREEN.scale, k));
+
+    // everyone else: sat down with popcorn
+    for (const a of this.avatars.values()) { a.seated = on; a.hasPopcorn = on; }
+    this.placeMyPopcorn(dt, on);
+  }
+
+  /** Your own bucket: held low in the corner of your view, or in your right hand in VR. */
+  placeMyPopcorn(dt, on) {
+    const pc = this.myPopcorn;
+    pc.visible = on;
+    if (!on) return;
+    this.munchT = Math.max(0, this.munchT - dt);
+    const bob = Math.sin((this.munchT / 0.35) * Math.PI) * 0.04;
+    if (this.renderer.xr.isPresenting) {
+      const right = this.controls.controllers.find((c) => c.userData.handedness === 'right') || this.controls.controllers[1];
+      if (pc.parent !== this.controls.rig) this.controls.rig.add(pc);
+      pc.position.copy(right.position);
+      pc.position.y -= 0.17 - bob;
+      pc.rotation.set(0, 0, 0);
+      pc.scale.setScalar(1);
+    } else {
+      if (pc.parent !== this.camera) this.camera.add(pc);
+      pc.position.set(0.36, -0.48 + bob, -0.66);
+      pc.rotation.set(0.4, -0.3, 0);
+      pc.scale.setScalar(1);
+    }
+  }
+
+  /** Grab a handful of popcorn: crunch! */
+  munch() {
+    if (!this.theater || this.munchT > 0.1) return;
+    this.munchT = 0.35;
+    this.audio.sfx(this.audio.sound('crunch'), 0.5);
   }
 
   // ---- per-frame ----------------------------------------------------------
@@ -296,6 +401,7 @@ export class Game {
     this.updateBooth();
     this.updatePremiere();
     this.updateScreen();
+    this.updateTheater(dt, t);
     this.studio.tick(t);
     this.reactions.tick(dt);
     this.sendPose(t);

@@ -64,6 +64,23 @@ export class AudioEngine {
     return src;
   }
 
+  /** A one-off sound effect (not stopped by stopAll). */
+  sfx(buffer, gain = 1) {
+    if (!buffer) return;
+    const src = this.ctx.createBufferSource();
+    src.buffer = buffer;
+    const g = this.ctx.createGain();
+    g.gain.value = gain;
+    src.connect(g).connect(this.out);
+    src.start();
+  }
+
+  /** Sound effects, made once from code (no downloads). */
+  sound(name) {
+    this.sounds ||= {};
+    return (this.sounds[name] ||= SOUNDS[name]?.(this.ctx.sampleRate, this.ctx) || null);
+  }
+
   stopAll() {
     for (const s of this.playing) { try { s.stop(); } catch { /* already stopped */ } }
     this.playing.clear();
@@ -154,3 +171,68 @@ export function gateAndEncode(chunks, inRate, zeroAt, windows, { pad = 0.25, out
   for (let i = 0; i < outLen; i++) v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, out[i])) * 0x7fff, true);
   return { blob: new Blob([buf], { type: 'audio/wav' }), offset: lo };
 }
+
+// ---- sound effects ------------------------------------------------------------
+function makeBuffer(ctx, rate, seconds, fn) {
+  const n = Math.floor(rate * seconds);
+  const buf = ctx.createBuffer(1, n, rate);
+  const d = buf.getChannelData(0);
+  fn(d, rate, n);
+  let peak = 0;
+  for (let i = 0; i < n; i++) peak = Math.max(peak, Math.abs(d[i]));
+  if (peak > 0) for (let i = 0; i < n; i++) d[i] *= 0.9 / peak;
+  return buf;
+}
+
+/**
+ * A big theatre breaker: a sharp click, a heavy "ka-CHUNK", a little
+ * mechanical bounce, then the hum of the lights dying away (or, for `on`,
+ * starting up).
+ */
+function breaker(on) {
+  return (rate, ctx) => makeBuffer(ctx, rate, 1.5, (d, r, n) => {
+    let lp = 0, hp = 0, prev = 0, phase = 0;
+    for (let i = 0; i < n; i++) {
+      const t = i / r;
+      const noise = Math.random() * 2 - 1;
+      // sharp contact click (high-passed noise)
+      hp = 0.6 * (hp + noise - prev); prev = noise;
+      let v = hp * Math.exp(-t / 0.0025) * 1.2;
+      const t2 = t - 0.05; // the bounce
+      if (t2 > 0) v += hp * Math.exp(-t2 / 0.002) * 0.5;
+      // the heavy thunk: low sines with a pitch drop + muffled noise
+      lp += (noise - lp) * 0.08;
+      v += Math.sin(2 * Math.PI * (95 - 40 * Math.min(1, t / 0.1)) * t) * Math.exp(-t / 0.085) * 0.9;
+      v += Math.sin(2 * Math.PI * 190 * t) * Math.exp(-t / 0.04) * 0.35;
+      v += lp * Math.exp(-t / 0.035) * 2.2;
+      if (t2 > 0) v += Math.sin(2 * Math.PI * 120 * t2) * Math.exp(-t2 / 0.04) * 0.3;
+      // electrical hum gliding down as the lights die (or up as they come on)
+      const k = Math.min(1, t / 1.3);
+      const f = on ? 50 + 70 * Math.sqrt(k) : 120 - 75 * k;
+      phase += 2 * Math.PI * f / r;
+      const hum = on ? Math.min(1, t / 0.15) * Math.exp(-t / 0.7) : Math.exp(-t / 0.45);
+      v += (Math.sin(phase) + 0.4 * Math.sin(phase * 2) + 0.15 * Math.sin(phase * 3)) * hum * 0.16;
+      d[i] = v;
+    }
+  });
+}
+
+/** A mouthful of popcorn: a few quick crunchy grains of noise. */
+function crunch(rate, ctx) {
+  return makeBuffer(ctx, rate, 0.45, (d, r, n) => {
+    const grains = [];
+    for (let t = 0.01; t < 0.36; t += 0.03 + Math.random() * 0.05) grains.push([t, 0.004 + Math.random() * 0.012, 0.4 + Math.random() * 0.6]);
+    let prev = 0, bp = 0;
+    for (let i = 0; i < n; i++) {
+      const t = i / r;
+      const noise = Math.random() * 2 - 1;
+      const hpv = noise - prev; prev = noise;
+      bp += (hpv - bp) * 0.35;
+      let env = 0;
+      for (const [s, len, a] of grains) if (t >= s) env += a * Math.exp(-(t - s) / len);
+      d[i] = bp * env * Math.exp(-t / 0.25);
+    }
+  });
+}
+
+const SOUNDS = { lightsOff: breaker(false), lightsOn: breaker(true), crunch };

@@ -387,7 +387,7 @@ function buildShared(root, theme) {
 
   // big screen: a thick bezel, a soft glow around it, speaker stacks either side
   rbox(root, SCREEN.w + 0.5, SCREEN.h + 0.5, 0.3, mat(theme.frame), 0, SCREEN.y, SCREEN.z - 0.16, 0, 0.1);
-  halo(root, 0, SCREEN.y, SCREEN.z - 0.5, 13, theme.screenGlow || '#5a6cff', 0.18);
+  halo(root, 0, SCREEN.y, SCREEN.z - 0.5, 13, theme.screenGlow || '#5a6cff', 0.18).userData.keepLit = true;
   const spk = canvasTexture(128, 256, (ctx) => {
     ctx.fillStyle = '#16151c'; ctx.fillRect(0, 0, 128, 256);
     for (const [y, r] of [[60, 42], [150, 42], [222, 20]]) {
@@ -597,6 +597,7 @@ function buildStudioMap(scene, root) {
     box(root, 6.5, 0.08, 0.12, frameM, s * 8.4, 3.0, -8.9);
   }
   const onAir = plane(root, 2.2, 0.69, new THREE.MeshBasicMaterial({ map: signTexture('ON AIR', '#ff2a45'), toneMapped: false }), 0, 7.3, -8.85);
+  onAir.userData.keepLit = true; // stays lit when the lights go out: we're on air!
   rbox(root, 2.4, 0.86, 0.1, mat('#18121a'), 0, 7.3, -8.92, 0, 0.04);
   const onAirGlow = halo(root, 0, 7.3, -8.6, 3.5, '#ff2a45', 0.3);
 
@@ -1094,6 +1095,34 @@ function buildBeachMap(scene, root) {
   };
 }
 
+/**
+ * Turning the lights down: lit (Lambert / toon) things dim with the scene's
+ * lights; unlit things (signs, sky, lamps) dim through their colour. Neon
+ * keeps a faint glow, like a cinema's exit signs. Objects marked
+ * userData.keepLit are left alone. Returns set(level), level 1 = normal.
+ */
+export function makeDimmer(root) {
+  const lights = [], mats = new Map();
+  root.traverse((o) => {
+    if (o.isLight) lights.push([o, o.intensity]);
+    if (o.userData.keepLit || !o.material) return;
+    for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
+      if (mats.has(m)) continue;
+      const lit = m.isMeshLambertMaterial || m.isMeshToonMaterial || m.isMeshStandardMaterial || m.isMeshPhongMaterial;
+      if (lit) { if (m.emissive && m.emissive.getHex() !== 0) mats.set(m, { prop: 'emissive', base: m.emissive.clone(), neon: false }); continue; }
+      if (!m.color || m.color.getHex() === 0) continue; // shadows are already black
+      mats.set(m, { prop: 'color', base: m.color.clone(), neon: m.toneMapped === false && m.blending !== THREE.AdditiveBlending });
+    }
+  });
+  let last = 1;
+  return function set(level) {
+    if (Math.abs(level - last) < 0.002) return;
+    last = level;
+    for (const [l, base] of lights) l.intensity = base * level;
+    for (const [m, d] of mats) m[d.prop].copy(d.base).multiplyScalar(d.neon ? 0.25 + 0.75 * level : level);
+  };
+}
+
 const BUILDERS = { studio: buildStudioMap, rooftop: buildRooftopMap, beach: buildBeachMap };
 
 /**
@@ -1105,11 +1134,14 @@ export function buildStudio(scene, mapId = DEFAULT_MAP) {
   root.name = `map:${mapId}`;
   scene.add(root);
   const built = (BUILDERS[mapId] || BUILDERS[DEFAULT_MAP])(scene, root);
+  const dim = makeDimmer(root);
   return {
     mapId,
+    setDim: dim,
     turntable: built.room.turntable,
     tick: built.tick,
     dispose() {
+      dim(1); // cached materials are shared with the next map
       scene.remove(root);
       root.traverse((o) => {
         if (o.geometry) o.geometry.dispose();

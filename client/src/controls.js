@@ -7,6 +7,7 @@ import { GorillaMover } from './gorilla.js';
 
 const SPEED = 2.4; // m/s
 const EYE = 1.6;
+export const SEAT_EYE = 1.45; // eye height when sitting in a theatre seat
 
 export class Controls {
   constructor({ renderer, camera, scene, dom }) {
@@ -26,6 +27,9 @@ export class Controls {
     this.raycaster = new THREE.Raycaster();
     this.snapLatch = false;
     this.locked = false;
+    this.seated = null; // { x, z } while you're stuck in your seat (the premiere)
+    this.onSeatedMove = null; // you tried to walk while seated
+    this.onEmptyClick = null; // clicked / pulled the trigger at nothing
     this.buttonLatch = new Map();
     // Gorilla Tag movement (VR): push off surfaces with your hands instead of the stick
     this.gorilla = false;
@@ -37,6 +41,7 @@ export class Controls {
       this.keys.add(e.code);
       if (/^Digit[1-4]$/.test(e.code)) this.onReact?.(Number(e.code.slice(5)) - 1);
       if (e.code === 'KeyM') this.onToggleMute?.();
+      if (e.code === 'KeyE') this.onEmptyClick?.();
     });
     addEventListener('keyup', (e) => this.keys.delete(e.code));
     addEventListener('blur', () => this.keys.clear());
@@ -126,6 +131,25 @@ export class Controls {
   pressFrom(ray) {
     const h = this.hit(ray);
     if (h?.id) h.panel.onClick?.(h.id);
+    else if (!h) this.onEmptyClick?.();
+  }
+
+  /** Sit in a seat at (x, z) facing (lookX, lookZ). You can look around but not walk away. */
+  sit(x, z, lookX = 0, lookZ = -9) {
+    this.placeAt(x, z, lookX, lookZ);
+    this.seated = { x, z };
+    if (this.renderer.xr.isPresenting) {
+      // lower the world view so your eyes are at seat height, however tall you are
+      this.rig.position.y = Math.min(0, SEAT_EYE - this.camera.position.y);
+    }
+  }
+
+  /** Get up out of the seat. */
+  stand() {
+    if (!this.seated) return;
+    this.seated = null;
+    this.mover.reset();
+    this.rig.position.y = this.gorillaActive ? -this.mover.drop : 0;
   }
 
   headYaw() {
@@ -189,11 +213,15 @@ export class Controls {
       if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) move.x += 1;
       if (move.length() > 1) move.normalize();
       this.rig.rotation.y = 0;
-      this.camera.position.set(0, EYE, 0);
+      this.camera.position.set(0, this.seated ? SEAT_EYE : EYE, 0);
       this.camera.rotation.set(this.pitch, this.yaw, 0, 'YXZ');
     }
 
-    if (xr && this.gorilla) {
+    if (this.seated) {
+      if (move.lengthSq() > 0) this.onSeatedMove?.();
+      move.set(0, 0);
+      if (!xr) this.rig.position.set(this.seated.x, 0, this.seated.z);
+    } else if (xr && this.gorilla) {
       const local = [null, null];
       for (const c of this.controllers) {
         const i = c.userData.handedness === 'left' ? 0 : c.userData.handedness === 'right' ? 1 : -1;
