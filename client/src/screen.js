@@ -206,7 +206,12 @@ export function voteBoard(ctx, cards, footer) {
     roundRect(ctx, x - 5, top - 5, cw + 10, ch + 4, 14); ctx.fill();
     ctx.fillStyle = '#0d0a1a';
     ctx.fillRect(x, top, cw, ph);
-    if (c.dice) {
+    if (c.secret) {
+      ctx.font = `${Math.min(cw, ph) * 0.55}px system-ui, sans-serif`;
+      ctx.textBaseline = 'middle';
+      ctx.fillText('🤫', x + cw / 2, top + ph / 2);
+      ctx.textBaseline = 'alphabetic';
+    } else if (c.dice) {
       ctx.font = `${Math.min(cw, ph) * 0.6}px system-ui, sans-serif`;
       ctx.textBaseline = 'middle';
       ctx.fillText('🎲', x + cw / 2, top + ph / 2);

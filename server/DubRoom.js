@@ -1,7 +1,7 @@
 import { Room } from '@colyseus/core';
 import { DubState, Player, Recording } from './state.js';
 import { cleanLook } from '../shared/looks.js';
-import { CLIPS, getClip, rolesOf, roleKeys, MAX_PLAYERS, PLAYER_COLORS, LEAD_SECONDS } from '../shared/clip.js';
+import { CLIPS, PUBLIC_CLIP_IDS, getClip, rolesOf, roleKeys, MAX_PLAYERS, PLAYER_COLORS, LEAD_SECONDS } from '../shared/clip.js';
 
 // Room code -> live room, so the HTTP upload route can find a room.
 export const roomsByCode = new Map();
@@ -123,11 +123,12 @@ export class DubRoom extends Room {
       const tally = new Map([...Object.keys(CLIPS), RANDOM].map((id) => [id, 0]));
       this.state.players.forEach((p) => { if (tally.has(p.vote)) tally.set(p.vote, tally.get(p.vote) + 1); });
       const top = Math.max(...tally.values());
-      const leaders = [...tally.keys()].filter((id) => tally.get(id) === top);
+      // (with no votes at all, the secret clip stays secret)
+      const leaders = [...tally.keys()].filter((id) => tally.get(id) === top && (top > 0 || !CLIPS[id]?.secret));
       const pick = (list) => list[Math.floor(Math.random() * list.length)];
       let winner = pick(leaders);
       const random = winner === RANDOM;
-      if (random) winner = pick(Object.keys(CLIPS));
+      if (random) winner = pick(PUBLIC_CLIP_IDS); // Random never gives away the secret clip
       this.resetRound();
       this.state.players.forEach((p) => { p.vote = ''; });
       this.state.clipId = winner;

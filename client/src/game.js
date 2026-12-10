@@ -20,7 +20,7 @@ import { Controls } from './controls.js';
 import { VoiceMesh } from './voice.js';
 import { ServerClock, fetchConfig, serverUrl } from './net.js';
 import { gateAndEncode } from './audio.js';
-import { drawConsole, drawDressing, REACTIONS } from './consoleUi.js';
+import { drawConsole, drawDressing, drawSecret, REACTIONS } from './consoleUi.js';
 import { takeEnvelope, scoreTake, verdict, encodeEnv, decodeEnv, myLines } from './score.js';
 import { detectSpeech, preloadVad, speechAt } from './vad.js';
 
@@ -54,7 +54,8 @@ export class Game {
     this.audio = audio;
     this.hud = hud;
     this.myId = room.sessionId;
-    this.clips = Object.values(CLIPS);
+    this.clips = Object.values(CLIPS).filter((c) => !c.secret); // the vote list (the secret clip is hidden)
+    this.secretClip = Object.values(CLIPS).find((c) => c.secret) || null;
     this.clock = new ServerClock(room);
     this.avatars = new Map();
     this.voiceMuted = false;
@@ -216,6 +217,13 @@ export class Game {
       p.mesh.position.set(0, 1.55, 0);
       p.mesh.rotation.x = -0.25;
       stand.add(base, pole, strip, back, glow, p.mesh);
+      // 🤫 a small hidden button on the back of the tablet: votes for the secret recording
+      const secret = new Panel({ width: 0.42, height: 0.24, px: 256, draw: (ctx, P) => drawSecret(ctx, P, this) });
+      secret.onClick = () => this.pressSecret();
+      secret.mesh.position.set(0, 1.42, -0.068);
+      secret.mesh.rotation.set(-0.25, Math.PI, 0); // facing backwards, tilted with the bezel
+      stand.add(secret.mesh);
+      (this.secretPanels ||= []).push(secret);
       stand.position.set(c.x, 0, c.z);
       stand.rotation.y = c.ry;
       this.scene.add(stand);
@@ -229,7 +237,7 @@ export class Game {
     this.dressing.mesh.rotation.y = dp.ry;
     this.scene.add(this.dressing.mesh);
     this.mannequin = null; // built once we know our own look
-    this.controls.setTargets([...this.consoles.map((p) => p.mesh), this.dressing.mesh]);
+    this.controls.setTargets([...this.consoles.map((p) => p.mesh), this.dressing.mesh, ...this.secretPanels.map((p) => p.mesh)]);
     this.consoleDim = makeDimmer({ traverse: (fn) => this.consoles.forEach((p) => p.mesh.parent.traverse(fn)) });
 
     // the key light (casts the big shadows); in movie mode it becomes the screen's glow
@@ -315,6 +323,7 @@ export class Game {
       const clip = getClip(clipId);
       if (!clip) return;
       if (random) { this.hud.toast(`🎲 Random won! Tonight’s clip: ${clip.title}!`, 5000); return; }
+      if (clip.secret) { this.hud.toast('🤫 The SECRET RECORDING won! Nobody saw that coming…', 5000); return; }
       const why = votes === 0 ? 'Nobody voted, so it’s a surprise!' : tie ? `Tied at ${votes}, and the coin flip picked it!` : `${votes} vote${votes > 1 ? 's' : ''}`;
       this.hud.toast(`🗳 The vote is in: ${clip.title}! (${why})`, 5000);
     });
@@ -678,6 +687,7 @@ export class Game {
     const key = this.computeUiKey();
     if (key !== this.uiKey) { this.uiKey = key; this.consoles.forEach((p) => { p.dirty = true; }); this.dressing.dirty = true; }
     this.consoles.forEach((p) => p.update());
+    this.secretPanels.forEach((p) => { if (key !== p.key) { p.key = key; p.dirty = true; } p.update(); });
     this.dressing.update();
     this.updateMannequin(dt, t);
     this.updateMap();
@@ -1136,6 +1146,16 @@ export class Game {
     }
   }
 
+  /** The hidden button: vote for the secret recording (press again to take it back). */
+  pressSecret() {
+    const clip = this.secretClip;
+    if (!clip) return;
+    if (this.state.phase !== 'lobby') { this.hud.toast('🤫 Psst… come back to this button when everyone’s voting.', 3500); return; }
+    const had = this.me?.vote === clip.id;
+    this.room.send('vote', { clipId: clip.id });
+    this.hud.toast(had ? '🤫 Secret vote taken back.' : '🤫 You found the SECRET RECORDING! Your vote is on it.', 4500);
+  }
+
   react(i) {
     if (REACTIONS[i]) this.room.send('react', { emoji: REACTIONS[i] });
   }
@@ -1256,6 +1276,10 @@ export class Game {
       const rv = [];
       s.players.forEach((p) => { if (p.vote === 'random') rv.push(p.color); });
       cards.push({ title: '🎲 Random', dice: true, votes: rv.length, voters: rv, leading: rv.length > 0 && rv.length === top, info: 'a surprise clip' });
+      // the secret clip only shows up once someone has found its button
+      const sv = [];
+      if (this.secretClip) s.players.forEach((p) => { if (p.vote === this.secretClip.id) sv.push(p.color); });
+      if (sv.length) cards.push({ title: '🤫 Secret!', secret: true, votes: sv.length, voters: sv, leading: sv.length === top, info: 'someone found it…' });
       const voted = [...s.players.values()].filter((p) => p.vote).length;
       const footer = `Room ${s.code} · ${s.players.size}/${s.maxPlayers} joined${waiting > 0 ? ` · waiting for ${waiting} more` : ''} · ${voted} voted`;
       sc.draw(`V|${footer}|${cards.map((c) => c.voters.join(',')).join('/')}|${this.postersLoaded}`, (ctx) => voteBoard(ctx, cards, footer));
@@ -1264,7 +1288,7 @@ export class Game {
 
   /** Votes per clip id in the lobby. */
   voteTally() {
-    const tally = new Map([...this.clips.map((c) => c.id), 'random'].map((id) => [id, 0]));
+    const tally = new Map([...this.clips.map((c) => c.id), 'random', ...(this.secretClip ? [this.secretClip.id] : [])].map((id) => [id, 0]));
     this.state.players.forEach((p) => { if (tally.has(p.vote)) tally.set(p.vote, tally.get(p.vote) + 1); });
     return tally;
   }

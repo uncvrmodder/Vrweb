@@ -228,6 +228,29 @@ test('the 🎲 Random vote picks a random clip when it wins', async () => {
   await host.leave(); await guest.leave();
 });
 
+test('the secret recording wins when voted for, but Random and "nobody voted" never pick it', async () => {
+  const secretId = Object.keys(CLIPS).find((id) => CLIPS[id].secret);
+  assert.ok(secretId, 'there is a secret clip');
+  // voted for (from the hidden button): it wins
+  const host = await new Client(BASE).create('dub', { name: 'Hosty' });
+  host.send('vote', { clipId: secretId });
+  await until(() => host.state.players?.get(host.sessionId)?.vote === secretId);
+  host.send('lockVote');
+  await until(() => host.state.phase === 'casting');
+  assert.equal(host.state.clipId, secretId);
+  await host.leave();
+  // Random and empty votes, many times over: never the secret one
+  for (let i = 0; i < 12; i++) {
+    const h = await new Client(BASE).create('dub', { name: 'H' });
+    await until(() => h.state.players?.size === 1);
+    if (i % 2) { h.send('vote', { clipId: 'random' }); await until(() => h.state.players.get(h.sessionId).vote === 'random'); }
+    h.send('lockVote');
+    await until(() => h.state.phase === 'casting');
+    assert.notEqual(h.state.clipId, secretId);
+    await h.leave();
+  }
+});
+
 test('rejects a ninth player', async () => {
   const rooms = [];
   const first = await new Client(BASE).create('dub', { name: 'P0' });

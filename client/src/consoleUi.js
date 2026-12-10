@@ -114,6 +114,8 @@ export function drawConsole(ctx, P, g) {
     const top = Math.max(0, ...tally.values());
     // one column for up to 4 clips, then 2, 3 or 4 columns as the list grows
     const items = [...g.clips, { id: 'random', title: '🎲 Random', random: true }];
+    // the secret clip joins the list (so you can see and undo it) only once someone found its button
+    if (g.secretClip && (tally.get(g.secretClip.id) || 0) > 0) items.push({ ...g.secretClip, title: '🤫 Secret!', duration: g.secretClip.duration });
     const cols = items.length > 15 ? 4 : items.length > 10 ? 3 : items.length > 4 ? 2 : 1;
     const rowsN = Math.ceil(items.length / cols);
     const bw = [480, 236, 155, 115][cols - 1], bh = [60, 66, 52, 52][cols - 1], step = bh + (cols > 2 ? 4 : 6);
@@ -338,4 +340,14 @@ export function drawDressing(ctx, P, g) {
   ctx.fillText('← Preview on the left · saved for next time.', 460, 452);
   ctx.fillStyle = '#777'; ctx.font = '18px system-ui, sans-serif';
   ctx.fillText('Head back through the door to rejoin the show.', 150, 520);
+}
+
+/** The hidden button on the back of a console. */
+export function drawSecret(ctx, P, g) {
+  ctx.fillStyle = '#16121f';
+  ctx.fillRect(0, 0, P.W, P.H);
+  const on = g.secretClip && g.me?.vote === g.secretClip.id;
+  P.button('secret', 10, 10, P.W - 20, P.H - 20, on ? '🤫 SECRET\nVOTED ✓' : '🤫 SECRET\nRECORDING', {
+    color: on ? '#7ee081' : '#b0102a', text: on ? '#111' : '#fff', font: 'bold 30px system-ui, sans-serif',
+  });
 }
