@@ -5,6 +5,7 @@
 // customize your character. Only the look changes from map to map.
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { volumetricBeam, dustInBeam } from './volumetric.js';
 
 export const MAPS = [
   { id: 'studio', name: 'TV Studio', emoji: '📺' },
@@ -154,15 +155,11 @@ function halo(parent, x, y, z, size, color, opacity = 0.6) {
 }
 const UP = new THREE.Vector3(0, 1, 0);
 /** A cone of light from `from` to `to` (additive, fades towards the floor). */
-function beam(parent, from, to, rTop, rBottom, color, opacity = 0.18) {
-  const a = new THREE.Vector3(...from), b = new THREE.Vector3(...to);
-  const len = a.distanceTo(b);
-  const m = new THREE.MeshBasicMaterial({ color, map: beamGradient(), transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
-  const mesh = new THREE.Mesh(new THREE.CylinderGeometry(rTop, rBottom, len, 18, 1, true), m);
-  mesh.geometry.rotateX(Math.PI); // texture's bright end at the lamp
-  mesh.position.copy(a).lerp(b, 0.5);
-  mesh.quaternion.setFromUnitVectors(UP, a.clone().sub(b).normalize());
+function beam(parent, from, to, rTop, rBottom, color, opacity = 0.18, dust = 30) {
+  // a volumetric cone (see volumetric.js) with dust drifting through it
+  const mesh = volumetricBeam(from, to, rTop, rBottom, color, opacity * 1.6);
   parent.add(mesh);
+  if (dust) parent.add(dustInBeam(from, to, rTop, rBottom, color, dust));
   return mesh;
 }
 
@@ -384,6 +381,15 @@ function buildShared(root, theme) {
     box(root, 1.2, 0.02, 0.02, neon(theme.accent), s * 6.5, 0.255, -4.31);
   }
   blob(root, 0, -4.4, 17, 1.4, 0.4);
+  // two follow-spots high in the front corners, crossing on the stage
+  for (const s of [-1, 1]) {
+    const lamp = [s * 9.5, 7.2, -1.5], target = [-s * 2.2, 0.5, -6.6];
+    const can = cyl(root, 0.2, 0.28, 0.5, mat('#1d1d22'), lamp[0], lamp[1] + 0.12, lamp[2], 12);
+    can.rotation.z = s * 0.9;
+    halo(root, lamp[0], lamp[1], lamp[2], 1.1, theme.spot || '#fff2d6', 0.75);
+    beam(root, lamp, target, 0.18, 1.3, theme.spot || '#fff2d6', 0.065, 60);
+    pool(root, target[0], 0.515, target[2], 3.0, theme.spot || '#fff2d6', 0.28);
+  }
 
   // big screen: a thick bezel, a soft glow around it, speaker stacks either side
   rbox(root, SCREEN.w + 0.5, SCREEN.h + 0.5, 0.3, mat(theme.frame), 0, SCREEN.y, SCREEN.z - 0.16, 0, 0.1);
@@ -1096,6 +1102,37 @@ function buildBeachMap(scene, root) {
 }
 
 /**
+ * Real-time shadows from the key light: solid props, furniture and the stage
+ * cast them; floors, walls and the far-away scenery (city, sea, islands) only
+ * catch them, so big walls never plunge the room into shadow.
+ */
+function castShadows(root) {
+  const c = new THREE.Vector3();
+  root.updateMatrixWorld(true);
+  root.traverse((o) => {
+    if (!o.isMesh || !o.material || Array.isArray(o.material)) return;
+    const m = o.material;
+    if (!(m.isMeshLambertMaterial || m.isMeshToonMaterial)) return;
+    o.receiveShadow = true;
+    const type = o.geometry.type;
+    if (type === 'PlaneGeometry' || type === 'CircleGeometry') return; // flat: floors, walls, signs
+    let r;
+    if (o.isInstancedMesh) {
+      o.computeBoundingSphere();
+      c.copy(o.boundingSphere.center).applyMatrix4(o.matrixWorld);
+      r = o.boundingSphere.radius;
+      if (c.length() < 22 && r < 14) o.castShadow = true;
+      return;
+    }
+    if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere();
+    const s = o.getWorldScale(new THREE.Vector3());
+    r = o.geometry.boundingSphere.radius * Math.max(s.x, s.y, s.z);
+    o.getWorldPosition(c);
+    if (c.length() < 22 && r < 4) o.castShadow = true;
+  });
+}
+
+/**
  * Turning the lights down: lit (Lambert / toon) things dim with the scene's
  * lights; unlit things (signs, sky, lamps) dim through their colour. Neon
  * keeps a faint glow, like a cinema's exit signs. Objects marked
@@ -1134,6 +1171,10 @@ export function buildStudio(scene, mapId = DEFAULT_MAP) {
   root.name = `map:${mapId}`;
   scene.add(root);
   const built = (BUILDERS[mapId] || BUILDERS[DEFAULT_MAP])(scene, root);
+  castShadows(root);
+  // the soft all-round fill light gives way a little to the key light, so its
+  // shadows read clearly
+  root.traverse((o) => { if (o.isHemisphereLight) o.intensity *= 0.62; });
   const dim = makeDimmer(root);
   return {
     mapId,

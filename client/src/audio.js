@@ -132,8 +132,13 @@ export class AudioEngine {
  * encode a small 16 kHz mono WAV.
  *  zeroAt: clip time of capture sample 0 (seconds)
  * Returns { blob, offset } where offset is the clip time of the WAV's first sample.
+ *
+ * The voice is also cleaned up: low rumble (desk bumps, fans) is filtered out,
+ * with `speech` (the voice detector's result) the gaps between your words are
+ * turned down so mic hiss and room noise don't play over the clip, and the
+ * level is evened out so quiet and loud mics sound about the same.
  */
-export function gateAndEncode(chunks, inRate, zeroAt, windows, { pad = 0.25, outRate = 16000 } = {}) {
+export function gateAndEncode(chunks, inRate, zeroAt, windows, { pad = 0.25, outRate = 16000, speech = null, speechAt = null } = {}) {
   const total = chunks.reduce((n, c) => n + c.length, 0);
   const flat = new Float32Array(total);
   let o = 0;
@@ -161,6 +166,8 @@ export function gateAndEncode(chunks, inRate, zeroAt, windows, { pad = 0.25, out
     out[i] = (s / n) * gain;
   }
 
+  cleanVoice(out, outRate, lo, speech, speechAt);
+
   const buf = new ArrayBuffer(44 + outLen * 2);
   const v = new DataView(buf);
   const str = (off, s) => { for (let i = 0; i < s.length; i++) v.setUint8(off + i, s.charCodeAt(i)); };
@@ -170,6 +177,36 @@ export function gateAndEncode(chunks, inRate, zeroAt, windows, { pad = 0.25, out
   str(36, 'data'); v.setUint32(40, outLen * 2, true);
   for (let i = 0; i < outLen; i++) v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, out[i])) * 0x7fff, true);
   return { blob: new Blob([buf], { type: 'audio/wav' }), offset: lo };
+}
+
+/** Rumble filter, noise gate between words, and level matching (in place). */
+export function cleanVoice(out, rate, t0 = 0, speech = null, speechAt = null) {
+  // 1. high-pass at ~90 Hz
+  const rc = 1 / (2 * Math.PI * 90), a = rc / (rc + 1 / rate);
+  let px = 0, py = 0;
+  for (let i = 0; i < out.length; i++) { const x = out[i]; py = a * (py + x - px); px = x; out[i] = py; }
+  // 2. turn non-speech down by ~14 dB, with smooth fades so words aren't clipped
+  const gains = new Float32Array(out.length).fill(1);
+  if (speech && speechAt) {
+    let g = 1;
+    const attack = 1 - Math.exp(-1 / (0.005 * rate)), release = 1 - Math.exp(-1 / (0.12 * rate));
+    for (let i = 0; i < out.length; i++) {
+      const target = speechAt(speech, t0 + i / rate, 0.08) > 0.35 ? 1 : 0.2;
+      g += (target - g) * (target > g ? attack : release);
+      gains[i] = g;
+      out[i] *= g;
+    }
+  }
+  // 3. level: bring the voice to about -20 dBFS RMS (between x0.5 and x6), soft-limit peaks
+  let sum = 0, n = 0;
+  for (let i = 0; i < out.length; i++) if (gains[i] > 0.6 && out[i] !== 0) { sum += out[i] * out[i]; n++; }
+  const rms = n ? Math.sqrt(sum / n) : 0;
+  const gain = rms > 1e-4 ? Math.min(6, Math.max(0.5, 0.1 / rms)) : 1;
+  for (let i = 0; i < out.length; i++) {
+    const x = out[i] * gain;
+    out[i] = Math.abs(x) < 0.8 ? x : Math.sign(x) * (0.8 + 0.2 * Math.tanh((Math.abs(x) - 0.8) / 0.2));
+  }
+  return out;
 }
 
 // ---- sound effects ------------------------------------------------------------

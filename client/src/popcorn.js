@@ -34,6 +34,7 @@ function parts() {
     const r = Math.sqrt(Math.random()) * 0.072, a = Math.random() * Math.PI * 2;
     heap.push({ x: Math.cos(a) * r, z: Math.sin(a) * r, y: 0.19 + (0.072 - r) * 0.55 + rnd(-0.008, 0.012), s: rnd(0.8, 1.25), c: Math.random() < 0.25 ? '#ffe08a' : '#fffaf0' });
   }
+  heap.sort((a, b) => a.y - b.y); // eaten from the top down
   shared = {
     body: new THREE.CylinderGeometry(0.085, 0.062, 0.2, 24, 1, true),
     bottom: new THREE.CircleGeometry(0.062, 20),
@@ -71,6 +72,79 @@ export function makePopcorn() {
     corn.setColorAt(i, col.set(k.c));
   });
   g.add(body, bottom, rim, fill, corn);
+  body.castShadow = corn.castShadow = true;
   g.userData.corn = corn;
   return g;
+}
+
+export const SCOOPS = 8; // scoops in a full bucket
+
+/** Show how full a bucket is: `eaten` scoops out of SCOOPS. */
+export function setPopcornLeft(bucket, eaten) {
+  const corn = bucket.userData.corn;
+  const left = Math.max(0, 1 - eaten / SCOOPS);
+  corn.count = Math.round(parts().heap.length * left);
+  bucket.children[3].visible = left > 0; // the popcorn-coloured bottom of the heap
+}
+
+/** A little handful of popcorn (for a hand). */
+export function makeHandful() {
+  const P = parts();
+  const g = new THREE.Group();
+  const corn = new THREE.InstancedMesh(P.kernel, P.corn, 7);
+  const m = new THREE.Matrix4(), col = new THREE.Color();
+  for (let i = 0; i < 7; i++) {
+    const a = (i / 7) * Math.PI * 2;
+    m.makeTranslation(i ? Math.cos(a) * 0.022 : 0, i ? (i % 2) * 0.012 : 0.02, i ? Math.sin(a) * 0.022 : 0);
+    corn.setMatrixAt(i, m);
+    corn.setColorAt(i, col.set(i % 3 ? '#fffaf0' : '#ffe08a'));
+  }
+  g.add(corn);
+  return g;
+}
+
+/**
+ * Things flying about: thrown buckets and dropped popcorn. Gravity, a bounce
+ * on the floor, then they settle (buckets stay, crumbs vanish).
+ */
+export class Flyers {
+  constructor(scene) {
+    this.scene = scene;
+    this.items = [];
+  }
+
+  /** obj: an Object3D already placed in the world; v: velocity (m/s). */
+  add(obj, v, { spin = 6, life = Infinity, radius = 0.1 } = {}) {
+    this.scene.add(obj);
+    this.items.push({ obj, v: v.clone(), w: new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(spin), life, radius, rest: false });
+  }
+
+  tick(dt) {
+    this.items = this.items.filter((it) => {
+      it.life -= dt;
+      if (it.life <= 0) { this.scene.remove(it.obj); return false; }
+      if (it.rest) return true;
+      it.v.y -= 9.8 * dt;
+      it.obj.position.addScaledVector(it.v, dt);
+      it.obj.rotation.x += it.w.x * dt; it.obj.rotation.y += it.w.y * dt; it.obj.rotation.z += it.w.z * dt;
+      if (it.obj.position.y < it.radius && it.v.y < 0) {
+        it.obj.position.y = it.radius;
+        it.v.y *= -0.35;
+        it.v.x *= 0.6; it.v.z *= 0.6;
+        it.w.multiplyScalar(0.5);
+        if (Math.abs(it.v.y) < 0.4 && it.v.lengthSq() < 0.3) {
+          // settle: a bucket ends up lying on its side
+          it.rest = true;
+          it.obj.rotation.set(Math.PI / 2, it.obj.rotation.y, 0);
+          it.obj.position.y = 0.085 * it.obj.scale.y;
+        }
+      }
+      return true;
+    });
+  }
+
+  clear() {
+    for (const it of this.items) this.scene.remove(it.obj);
+    this.items = [];
+  }
 }

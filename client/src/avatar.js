@@ -52,6 +52,30 @@ function bellyMask() {
   return bellyTex;
 }
 
+// The "Biggest Loser" T-shirt the round's lowest scorer has to wear: white,
+// with the words in big red letters across the front (the front of a cylinder
+// is the middle of its texture).
+let loserMat = null;
+function loserShirt() {
+  if (loserMat) return loserMat;
+  const c = document.createElement('canvas'); c.width = 1024; c.height = 256;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#f7f7f4'; ctx.fillRect(0, 0, 1024, 256);
+  // a little cotton texture and a seam at the hem
+  for (let i = 0; i < 2500; i++) { ctx.fillStyle = `rgba(0,0,0,${Math.random() * 0.04})`; ctx.fillRect(Math.random() * 1024, Math.random() * 256, 2, 2); }
+  ctx.fillStyle = 'rgba(0,0,0,0.08)'; ctx.fillRect(0, 236, 1024, 3);
+  ctx.fillStyle = '#e0141e';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.font = '900 76px Impact, "Arial Black", system-ui, sans-serif';
+  ctx.fillText('BIGGEST', 512, 78, 360);
+  ctx.fillText('LOSER', 512, 160, 360);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  loserMat = { shirt: toon('#ffffff', { map: tex }), plain: toon('#f7f7f4') };
+  return loserMat;
+}
+
 // Shared geometry/materials keep memory + draw setup low with 8 players.
 const G = {
   // lower body: open cylinder + rounded bottom, with the mouth's floor on top
@@ -85,6 +109,9 @@ const G = {
   knot: new THREE.SphereGeometry(0.022, 8, 6),
   blush: new THREE.CircleGeometry(0.045, 14),
   halo: new THREE.TorusGeometry(0.16, 0.022, 8, 24),
+  shirt: new THREE.CylinderGeometry(0.314, 0.322, 0.43, 32, 1, true),
+  collar: new THREE.TorusGeometry(0.31, 0.018, 6, 32),
+  sleeve: new THREE.CylinderGeometry(0.082, 0.09, 0.15, 14, 1, true),
 };
 const M = {
   white: new THREE.MeshBasicMaterial({ color: '#ffffff' }), // unlit = crisp cartoon eyes
@@ -192,6 +219,8 @@ export class Avatar {
     this.fakeTalk = false; // animate the mouth without live audio (premiere)
     this.seated = false; // sitting in a theatre seat (the premiere)
     this.hasPopcorn = false;
+    this.loser = false; // wearing the Biggest Loser T-shirt
+    this.popcornGone = false;
     this.popcorn = makePopcorn();
     this.popcorn.scale.setScalar(1.35);
     this.popcorn.visible = false;
@@ -231,6 +260,14 @@ export class Avatar {
     outline(add(this.body, G.bodyCyl, skin, 0, (MOUTH_Y + BODY_BOTTOM) / 2, 0), 1.06, 1, 1.06);
     outline(add(this.body, G.bodyBottom, skin, 0, BODY_BOTTOM, 0), 1.06);
     add(this.body, G.belly, bellyMat, 0, BODY_BOTTOM + 0.19, 0);
+    // the Biggest Loser T-shirt (only shown on the round's loser)
+    const lm = loserShirt();
+    this.shirtParts = [];
+    const shirt = add(this.body, G.shirt, lm.shirt, 0, MOUTH_Y - 0.035 - 0.215, 0);
+    outline(shirt, 1.035, 1, 1.035);
+    const collar = add(this.body, G.collar, lm.plain, 0, MOUTH_Y - 0.035, 0);
+    collar.rotation.x = Math.PI / 2;
+    this.shirtParts.push(shirt, collar);
     add(vis, G.mouthDisc, M.mouth, 0, MOUTH_Y - 0.005, 0).rotation.x = -Math.PI / 2;
     add(vis, G.tongue, M.tongue, 0, MOUTH_Y - 0.01, -0.07).scale.set(1, 0.3, 1.15);
     for (const sx of [-1, 1]) add(vis, G.hinge, M.dark, sx * 0.1, MOUTH_Y, 0.3).rotation.z = Math.PI / 2;
@@ -350,6 +387,9 @@ export class Avatar {
       a.userData.shoulder = new THREE.Vector3(0, 0.21, 0).applyEuler(a.rotation).add(a.position);
       outline(a, 1.14, 1.04, 1.14);
       mitten(a, s, -0.22);
+      const sleeve = add(a, G.sleeve, loserShirt().plain, 0, 0.11, 0);
+      outline(sleeve, 1.1, 1, 1.1);
+      this.shirtParts.push(sleeve);
       vis.add(a);
       return a;
     });
@@ -366,6 +406,17 @@ export class Avatar {
       return sh;
     });
     this.hands = [-1, 1].map((s) => { const g = new THREE.Group(); mitten(g, s, 0); g.visible = false; this.group.add(g); return g; });
+    this.setLoser(this.loser);
+    // the character casts a real shadow (its outlines don't)
+    for (const root of [vis, ...this.legs, ...this.shoes, ...this.hands]) {
+      root.traverse((o) => { if (o.isMesh && o.material !== OUTLINE && o.material.isMeshToonMaterial) o.castShadow = true; });
+    }
+  }
+
+  /** Put the Biggest Loser T-shirt on (or take it off). */
+  setLoser(on) {
+    this.loser = !!on;
+    for (const m of this.shirtParts || []) m.visible = this.loser;
   }
 
   update(player, badge) {
@@ -457,7 +508,7 @@ export class Avatar {
       a.visible = !this.handsData;
       const s = i ? 1 : -1;
       let rx = Math.sin(this.t * 2 + i * Math.PI) * 0.08, rz = s * 0.35;
-      if (this.hasPopcorn) {
+      if (this.hasPopcorn && !this.popcornGone) {
         // both mittens on the bucket; the left one dips in for a handful now and then
         const p = ((this.t + this.id.length) % 4.5) / 4.5;
         const dip = p < 0.3 ? Math.sin((p / 0.3) * Math.PI) : 0;
@@ -468,8 +519,9 @@ export class Avatar {
       if (a.userData.shoulder) a.position.copy(tmp.set(0, -0.21, 0).applyEuler(a.rotation).add(a.userData.shoulder));
     });
     // the popcorn bucket: on your lap, or in your right hand in VR
-    this.popcorn.visible = this.hasPopcorn;
-    if (this.hasPopcorn) {
+    const holding = this.hasPopcorn && !this.popcornGone; // (gone once they've thrown it)
+    this.popcorn.visible = holding;
+    if (holding) {
       if (this.handsData) {
         this.popcorn.position.copy(this.hands[1].position).y -= 0.2;
         this.popcorn.rotation.set(0, c.yaw, 0);

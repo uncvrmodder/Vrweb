@@ -22,3 +22,15 @@ test('the envelope is silent outside your lines', () => {
   const env = takeEnvelope(mic(() => true), RATE, 0, 0, 6, keep);
   env.forEach((v, i) => { const t = i * ENV_STEP; if (t < 0.25 || t >= 2.75) assert.equal(v, 0); });
 });
+
+test('with the voice detector, loud noise that isn’t a voice doesn’t count as talking', () => {
+  // the mic is loud the whole line, but the detector only hears a voice in 0.5–1.5
+  const speech = { start: 0, step: 0.032, probs: Float32Array.from({ length: 188 }, (_, i) => (i * 0.032 >= 0.5 && i * 0.032 < 1.5 ? 0.95 : 0.02)) };
+  const env = takeEnvelope(mic(() => true), RATE, 0, 0, 6, keep, speech);
+  const at = (t) => env[Math.round(t / ENV_STEP)];
+  assert.ok(at(1.0) > 0.8, 'the voice shows up');
+  assert.ok(at(2.2) < 0.15, 'the noise is pushed down');
+  const withVad = scoreTake(env, part, 1, null);
+  const without = scoreTake(takeEnvelope(mic(() => true), RATE, 0, 0, 6, keep), part, 1, null);
+  assert.ok(withVad < without, `noise no longer earns points (${withVad} < ${without})`);
+});

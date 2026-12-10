@@ -14,10 +14,14 @@ function header(ctx, P, g) {
   ctx.fillStyle = '#ff2a45';
   ctx.fillRect(0, 0, P.W, 70);
   ctx.fillStyle = '#fff';
-  ctx.font = 'bold 28px system-ui, sans-serif';
+  ctx.font = 'bold 24px system-ui, sans-serif';
   ctx.textBaseline = 'middle';
   ctx.textAlign = 'left';
-  ctx.fillText(`DUB NIGHT LIVE · ROOM ${g.state.code}`, 24, 36);
+  ctx.fillText(`DUB NIGHT LIVE · ROOM ${g.state.code}`, 24, 36, 340);
+  // fancy lighting (shadows, ambient occlusion) on or off, for slower headsets
+  P.button('fx', P.W - 640, 10, 140, 50, `✨ GRAPHICS\n${g.fx ? 'HIGH' : 'LOW'}`, {
+    color: g.fx ? '#6a3fd1' : '#3a3358', text: '#fff', font: 'bold 17px system-ui, sans-serif',
+  });
   const on = g.controls.gorilla;
   P.button('gorilla', P.W - 490, 10, 230, 50, `🦍 GORILLA TAG\nMOVEMENT: ${on ? 'ON' : 'OFF'}`, {
     color: on ? '#8b5a2b' : '#3a3358', text: '#fff', font: 'bold 17px system-ui, sans-serif',
@@ -200,6 +204,10 @@ export function drawConsole(ctx, P, g) {
           font: 'bold 21px system-ui, sans-serif', selected: sel?.key === r.key,
         });
       });
+      // hear the clip's sound in the booth, or only yourself
+      P.button('clipSound', 24, 172 + Math.max(mine.length, 3) * 54 + 10, 340, 46, g.clipSound ? '🔊 CLIP SOUND: ON' : '🔇 CLIP SOUND: OFF', {
+        color: g.clipSound ? '#2e2850' : '#ff9f1c', text: g.clipSound ? '#fff' : '#111', font: 'bold 20px system-ui, sans-serif',
+      });
       // transport for the selected role
       const b = g.booth, x = 590, w = 410;
       const busy = ['countdown', 'recording', 'playing', 'playback'].includes(b.mode);
@@ -209,9 +217,9 @@ export function drawConsole(ctx, P, g) {
         P.button('stop', x, 220, w, 90, '■ STOP', { color: '#444', text: '#fff' });
       } else if (b.mode === 'playing' || b.mode === 'playback') {
         P.button('stop', x, 172, w, 90, '■ STOP', { color: '#444', text: '#fff' });
-      } else if (b.mode === 'uploading') {
+      } else if (b.mode === 'uploading' || b.mode === 'scoring') {
         ctx.fillStyle = '#fff'; ctx.font = 'bold 28px system-ui, sans-serif'; ctx.textAlign = 'left';
-        ctx.fillText('Saving your take…', x, 200);
+        ctx.fillText(b.mode === 'scoring' ? '👂 Listening to your take…' : 'Saving your take…', x, 200);
       } else {
         P.button('play', x, 172, w, 80, '▶ PLAY CLIP', { color: '#4dd2ff', font: 'bold 32px system-ui, sans-serif' });
         P.button('record', x, 262, w, 80, b.take || g.state.recordings.has(sel?.key) ? '↺ REDO / RECORD' : '● RECORD', { color: '#ff2a45', text: '#fff', font: 'bold 32px system-ui, sans-serif', disabled: !g.hasMic });

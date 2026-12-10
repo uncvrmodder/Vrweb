@@ -299,68 +299,163 @@ function wrap(ctx, text, maxW) {
  * opts: { role, length, part, t, myVoice, names: {1: name, 2: name}, volume, env, status }
  *  role/length: header text; t: clip time (null when idle); env: your take's loudness
  */
+/**
+ * Every word of a line with an estimated start and end time: the line's time is
+ * shared out by word length (longer words take longer to say).
+ */
+const wordCache = new WeakMap();
+export function lineWords(line) {
+  if (wordCache.has(line)) return wordCache.get(line);
+  const words = line.text.split(/\s+/).filter(Boolean);
+  const weight = words.map((w) => w.replace(/[^\p{L}\p{N}]/gu, '').length + 2);
+  const total = weight.reduce((a, b) => a + b, 0) || 1;
+  let t = line.start;
+  const out = words.map((w, i) => {
+    const d = ((line.end - line.start) * weight[i]) / total;
+    const o = { text: w, start: t, end: t + d, v: line.v };
+    t += d;
+    return o;
+  });
+  wordCache.set(line, out);
+  return out;
+}
+
+const LANE_SECONDS = 4; // how much of the scene the scrolling word lane shows
+const PLAYHEAD = 0.3; // where "now" sits in the lane (fraction of its width)
+
+/**
+ * The strip under the video:
+ *  - your role and status
+ *  - the line playing now, every word, lit up word by word as it's said
+ *  - a scrolling lane with every word of the scene at its time over a small
+ *    loudness wave (yours in pink), the red playhead marking "now"
+ *  - a thin overview of the whole scene with your lines in yellow
+ */
 export function drawCaptionStrip(ctx, W, H, o) {
   ctx.fillStyle = '#0b0918';
   ctx.fillRect(0, 0, W, H);
   ctx.textBaseline = 'middle';
-  // header: your role + how long the scene is
-  ctx.font = 'bold 26px system-ui, sans-serif';
+  ctx.font = 'bold 22px system-ui, sans-serif';
   ctx.textAlign = 'left';
   ctx.fillStyle = '#ffd23f';
-  ctx.fillText(o.role || '', 20, 26);
+  ctx.fillText(o.role || '', 16, 20);
   ctx.textAlign = 'right';
   ctx.fillStyle = o.statusColor || '#aaa';
-  ctx.fillText(o.status || o.length || '', W - 20, 26);
+  ctx.fillText(o.status || o.length || '', W - 16, 20);
 
-  // caption: the line playing now (or coming up)
   const part = o.part;
+  if (!part) return;
   const t = o.t;
-  const now = t == null ? null : part?.lines.find((l) => t >= l.start && t < l.end);
-  const next = t == null ? part?.lines.find((l) => l.v === o.myVoice) : part?.lines.find((l) => l.start >= t);
+  const mineV = o.myVoice;
+
+  // 1. the current (or next) line, all of its words, karaoke style
+  const now = t == null ? null : part.lines.find((l) => t >= l.start && t < l.end);
+  const next = t == null ? part.lines.find((l) => l.v === mineV) : part.lines.find((l) => l.start >= t);
   const line = now || next;
   if (line) {
-    const mine = line.v === o.myVoice;
-    const who = o.names?.[line.v] || `Voice ${line.v}`;
-    ctx.textAlign = 'center';
-    ctx.globalAlpha = now ? 1 : 0.55;
-    ctx.fillStyle = mine ? '#ffd23f' : '#ffffff';
-    ctx.font = `bold ${mine ? 34 : 30}px system-ui, sans-serif`;
-    const label = `${now ? '' : 'NEXT · '}${mine ? 'YOU' : who}: “${line.text}”`;
-    fitText(ctx, label, W / 2, 82, W - 40, mine ? 34 : 30);
+    const mine = line.v === mineV;
+    const who = mine ? 'YOU' : o.names?.[line.v] || `Voice ${line.v}`;
+    const words = lineWords(line);
+    let size = 30;
+    const prefix = `${now ? '' : 'NEXT · '}${who}: `;
+    const measure = () => { ctx.font = `bold ${size}px system-ui, sans-serif`; return ctx.measureText(prefix + words.map((w) => w.text).join(' ')).width; };
+    // wrap onto two rows rather than shrinking the words too small
+    while (measure() > (W - 32) * 2 && size > 18) size -= 2;
+    const rows = measure() > W - 32 ? 2 : 1;
+    const items = [{ text: prefix, color: mine ? '#ffd23f' : '#9b96c0' }, ...words.map((w) => {
+      const said = now && t >= w.start, saying = now && t >= w.start && t < w.end;
+      const base = mine ? '#ffd23f' : '#ffffff';
+      return { text: `${w.text} `, color: saying ? '#ff4fd8' : said || !now ? base : mine ? 'rgba(255,210,63,0.45)' : 'rgba(255,255,255,0.4)' };
+    })];
+    ctx.font = `bold ${size}px system-ui, sans-serif`;
+    // lay the words out in rows, centred
+    const lines = [[]];
+    let w = 0;
+    const maxW = rows === 1 ? W - 32 : (measure() / 2) + size * 2;
+    for (const it of items) {
+      const iw = ctx.measureText(it.text).width;
+      if (w + iw > maxW && lines[lines.length - 1].length && lines.length < 2) { lines.push([]); w = 0; }
+      lines[lines.length - 1].push({ ...it, w: iw });
+      w += iw;
+    }
+    ctx.globalAlpha = now ? 1 : 0.6;
+    ctx.textAlign = 'left';
+    lines.forEach((row, r) => {
+      const rw = row.reduce((a, b) => a + b.w, 0);
+      let x = (W - rw) / 2;
+      const y = (lines.length === 1 ? 64 : 52 + r * (size + 4));
+      for (const it of row) { ctx.fillStyle = it.color; ctx.fillText(it.text, x, y); x += it.w; }
+    });
     ctx.globalAlpha = 1;
   }
 
-  // volume meter of the original over the scene, your lines shaded
-  if (!part) return;
-  const x0 = 20, x1 = W - 20, y0 = 120, y1 = H - 16, mid = (y0 + y1) / 2;
-  const span = part.end - part.start;
-  const X = (time) => x0 + ((time - part.start) / span) * (x1 - x0);
+  // 2. scrolling word lane, zoomed in around "now"
+  const lx0 = 16, lx1 = W - 16, ly0 = 104, ly1 = 236;
+  const focus = t ?? (part.lines.find((l) => l.v === mineV)?.start ?? part.start) + 1;
+  const tl = focus - LANE_SECONDS * PLAYHEAD;
+  const LX = (time) => lx0 + ((time - tl) / LANE_SECONDS) * (lx1 - lx0);
+  ctx.save();
+  ctx.beginPath(); ctx.rect(lx0, ly0, lx1 - lx0, ly1 - ly0); ctx.clip();
+  ctx.fillStyle = '#120f26';
+  ctx.fillRect(lx0, ly0, lx1 - lx0, ly1 - ly0);
+  const wy0 = ly0 + 46, wy1 = ly1 - 46, wmid = (wy0 + wy1) / 2; // the small wave in the middle
   for (const l of part.lines) {
-    ctx.fillStyle = l.v === o.myVoice ? 'rgba(255,210,63,0.22)' : 'rgba(255,255,255,0.07)';
-    ctx.fillRect(X(l.start), y0, X(l.end) - X(l.start), y1 - y0);
+    ctx.fillStyle = l.v === mineV ? 'rgba(255,210,63,0.2)' : 'rgba(255,255,255,0.06)';
+    ctx.fillRect(LX(l.start), ly0, LX(l.end) - LX(l.start), ly1 - ly0);
   }
   if (o.volume) {
-    ctx.fillStyle = '#4dd2ff';
-    for (let time = part.start; time < part.end; time += o.volume.step) {
-      const v = (o.volume.values[Math.round(time / o.volume.step)] || 0) / 100;
-      const h = Math.max(2, v * (y1 - y0) * 0.95);
-      ctx.fillRect(X(time), mid - h / 2, Math.max(1.5, (x1 - x0) * o.volume.step / span - 1), h);
+    ctx.fillStyle = 'rgba(77,210,255,0.8)';
+    const st = o.volume.step;
+    for (let time = Math.max(part.start, Math.floor(tl / st) * st); time < Math.min(part.end, tl + LANE_SECONDS); time += st) {
+      const v = (o.volume.values[Math.round(time / st)] || 0) / 100;
+      const h = Math.max(2, v * (wy1 - wy0));
+      ctx.fillRect(LX(time), wmid - h / 2, Math.max(1.5, ((lx1 - lx0) * st) / LANE_SECONDS - 1.5), h);
     }
   }
-  if (o.env?.length) { // your take, drawn over the original
-    ctx.strokeStyle = '#ff4fd8';
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    o.env.forEach((v, i) => {
-      const x = X(part.start + i * 0.1), y = mid - v * (y1 - y0) * 0.47;
-      if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y);
-    });
+  if (o.env?.length) {
+    ctx.strokeStyle = '#ff4fd8'; ctx.lineWidth = 3; ctx.beginPath();
+    o.env.forEach((v, i) => { const x = LX(part.start + i * 0.1), y = wmid - v * (wy1 - wy0) * 0.5; if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); });
     ctx.stroke();
   }
-  if (t != null && t >= part.start && t <= part.end) {
-    ctx.fillStyle = '#ff2a45';
-    ctx.fillRect(X(t) - 2, y0 - 6, 4, y1 - y0 + 12);
+  // every word at its time: voice 1 above the wave, voice 2 below, staggered so they don't collide
+  ctx.textAlign = 'left';
+  for (const l of part.lines) {
+    if (l.end < tl - 1 || l.start > tl + LANE_SECONDS + 1) continue;
+    const mine = l.v === mineV;
+    lineWords(l).forEach((wd, i) => {
+      const saying = t != null && t >= wd.start && t < wd.end;
+      ctx.font = `${saying ? 'bold ' : ''}${mine ? 21 : 18}px system-ui, sans-serif`;
+      const top = l.v === 1;
+      const y = top ? ly0 + 12 + (i % 2) * 22 : ly1 - 12 - (i % 2) * 22;
+      ctx.fillStyle = saying ? '#ff4fd8' : mine ? '#ffd23f' : '#d8d4f0';
+      ctx.fillText(wd.text, LX(wd.start), y);
+    });
   }
+  ctx.restore();
+  // the playhead
+  const px = LX(focus);
+  ctx.fillStyle = t == null ? 'rgba(255,42,69,0.35)' : '#ff2a45';
+  ctx.fillRect(px - 2, ly0 - 4, 4, ly1 - ly0 + 8);
+
+  // 3. thin overview of the whole scene
+  const ox0 = 16, ox1 = W - 16, oy0 = 250, oy1 = H - 12;
+  const span = part.end - part.start;
+  const X = (time) => ox0 + ((time - part.start) / span) * (ox1 - ox0);
+  ctx.fillStyle = '#120f26';
+  ctx.fillRect(ox0, oy0, ox1 - ox0, oy1 - oy0);
+  for (const l of part.lines) {
+    ctx.fillStyle = l.v === mineV ? 'rgba(255,210,63,0.45)' : 'rgba(255,255,255,0.12)';
+    ctx.fillRect(X(l.start), oy0, X(l.end) - X(l.start), oy1 - oy0);
+  }
+  if (o.env?.length) {
+    ctx.fillStyle = 'rgba(255,79,216,0.8)';
+    const mid = (oy0 + oy1) / 2;
+    o.env.forEach((v, i) => { const h = Math.max(1, v * (oy1 - oy0)); ctx.fillRect(X(part.start + i * 0.1), mid - h / 2, Math.max(1, ((ox1 - ox0) * 0.1) / span - 0.5), h); });
+  }
+  // the bit the lane is showing
+  ctx.strokeStyle = 'rgba(255,255,255,0.5)'; ctx.lineWidth = 1.5;
+  ctx.strokeRect(X(Math.max(part.start, tl)), oy0 - 1, X(Math.min(part.end, tl + LANE_SECONDS)) - X(Math.max(part.start, tl)), oy1 - oy0 + 2);
+  if (t != null && t >= part.start && t <= part.end) { ctx.fillStyle = '#ff2a45'; ctx.fillRect(X(t) - 1.5, oy0 - 3, 3, oy1 - oy0 + 6); }
 }
 
 function fitText(ctx, text, x, y, maxW, size) {

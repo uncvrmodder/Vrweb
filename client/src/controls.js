@@ -30,6 +30,7 @@ export class Controls {
     this.seated = null; // { x, z } while you're stuck in your seat (the premiere)
     this.onSeatedMove = null; // you tried to walk while seated
     this.onEmptyClick = null; // clicked / pulled the trigger at nothing
+    this.onSqueeze = null; // (controller, down) grip button
     this.buttonLatch = new Map();
     // Gorilla Tag movement (VR): push off surfaces with your hands instead of the stick
     this.gorilla = false;
@@ -70,6 +71,8 @@ export class Controls {
       c.add(line);
       c.userData.line = line;
       c.addEventListener('selectstart', () => this.pressFrom(this.controllerRay(c)));
+      c.addEventListener('squeezestart', () => this.onSqueeze?.(c, true));
+      c.addEventListener('squeezeend', () => this.onSqueeze?.(c, false));
       c.addEventListener('connected', (e) => { c.userData.handedness = e.data.handedness; });
       this.rig.add(c);
       const grip = renderer.xr.getControllerGrip(i);

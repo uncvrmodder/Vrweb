@@ -86,6 +86,18 @@ export class DubRoom extends Room {
       if (emoji) this.broadcast('react', { from: client.sessionId, emoji });
     });
 
+    // Popcorn during the premiere: someone took a scoop (n = scoops eaten) or threw
+    // their empty bucket (p = where from, v = how fast). Passed on to everyone else.
+    this.onMessage('popcorn', (client, m) => {
+      if (this.state.phase !== 'premiere') return;
+      const nums = (a) => Array.isArray(a) && a.length === 3 && a.every((x) => Number.isFinite(x) && Math.abs(x) < 100);
+      if (m?.a === 'scoop' && Number.isInteger(m.n) && m.n >= 0 && m.n <= 8) {
+        this.broadcast('popcorn', { from: client.sessionId, a: 'scoop', n: m.n }, { except: client });
+      } else if (m?.a === 'throw' && nums(m.p) && nums(m.v)) {
+        this.broadcast('popcorn', { from: client.sessionId, a: 'throw', p: m.p, v: m.v }, { except: client });
+      }
+    });
+
     // Host changes how many people are coming (never below who's already here).
     this.onMessage('setSize', (client, m) => {
       if (!this.isHost(client) || this.state.phase !== 'lobby') return;
