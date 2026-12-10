@@ -156,6 +156,7 @@ export class Game {
     this.controls = new Controls({ renderer, camera: this.camera, scene: this.scene, dom: renderer.domElement });
     this.controls.onReact = (i) => this.react(i);
     this.controls.onToggleMute = () => { this.voiceMuted = !this.voiceMuted; };
+    if (localStorage.getItem('dnl-gorilla') === '1') this.setGorilla(true, true);
 
     this.consoles = CONSOLES.map((c) => {
       const p = new Panel({ width: 2.0, height: 1.125, draw: (ctx, P) => drawConsole(ctx, P, this) });
@@ -298,7 +299,7 @@ export class Game {
 
   computeUiKey() {
     const s = this.state;
-    let k = `${s.phase}|${s.hostId}|${s.clipId}|${s.recordings.size}|${this.voiceMuted}|${s.maxPlayers}|${this.booth.role}|${this.booth.mode}|${this.booth.error}|${this.booth.take?.score}`;
+    let k = `${s.phase}|${s.hostId}|${s.clipId}|${s.recordings.size}|${this.voiceMuted}|${this.controls.gorilla}|${s.maxPlayers}|${this.booth.role}|${this.booth.mode}|${this.booth.error}|${this.booth.take?.score}`;
     s.players.forEach((p, id) => { k += `|${id}:${p.name}:${p.submitted}:${p.vr}:${p.booth}:${p.vote}`; });
     s.cast.forEach((id, role) => { k += `|${role}=${id}`; });
     s.recordings.forEach((r, role) => { k += `|${role}:${r.score}`; });
@@ -517,6 +518,18 @@ export class Game {
     }));
   }
 
+  /** Gorilla Tag movement on/off (remembered for next time). */
+  setGorilla(on, quiet = false) {
+    this.controls.setGorilla(on);
+    localStorage.setItem('dnl-gorilla', on ? '1' : '0');
+    this.room.send('gorilla', { on });
+    if (quiet) return;
+    const vr = this.renderer.xr.isPresenting;
+    this.hud.toast(on
+      ? (vr ? '🦍 Gorilla Tag movement ON: push the floor and walls with your hands to move!' : '🦍 Gorilla Tag movement ON: it works in VR (push off surfaces with your hands). On desktop, WASD still moves you.')
+      : 'Gorilla Tag movement OFF: back to stick movement.', 5000);
+  }
+
   // ---- clicks from consoles -----------------------------------------------
   handleClick(id) {
     this.audio.resume();
@@ -525,6 +538,7 @@ export class Game {
     const arg = i < 0 ? '' : id.slice(i + 1); // role keys contain ':' too
     switch (cmd) {
       case 'mute': this.voiceMuted = !this.voiceMuted; return;
+      case 'gorilla': return this.setGorilla(!this.controls.gorilla);
       case 'size': return this.room.send('setSize', { size: this.state.maxPlayers + (arg === '+' ? 1 : -1) });
       case 'vote': return this.room.send('vote', { clipId: arg });
       case 'lockVote': return this.room.send('lockVote');

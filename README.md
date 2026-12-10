@@ -34,6 +34,7 @@ share the same rooms.
 | Big screen | The portrait video plays as a video texture, kept in sync by nudging playback speed. Side panels show who's on now and who's next (`client/src/screen.js`) |
 | Recording | An AudioWorklet captures the mic on the audio clock. Only your scene is kept, as a small 16 kHz WAV with its exact clip offset (`client/src/audio.js`) |
 | Ratings | Each take is scored from 0–100%: 70% timing (talking during your lines) and 30% loudness match with the original (`client/src/score.js`) |
+| Gorilla Tag movement | A **🦍 Gorilla Tag Movement** button at the top of every console. In VR it replaces stick movement: push your hands against the floor, walls, ceiling or stage to move, swing and let go to fling yourself, and gravity brings you down. Your body sits low like a gorilla, and other players see you with no legs. The choice is remembered (`client/src/gorilla.js`) |
 | Reactions | 😂 👏 😮 🔥: keys 1–4 on desktop, A/B/X/Y on Quest, or console buttons |
 
 ## Performance notes

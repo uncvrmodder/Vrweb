@@ -193,6 +193,7 @@ export class Avatar {
       this.label = textSprite(badge ? `${player.name} ${badge}` : player.name, { color: player.color });
       this.group.add(this.label);
     }
+    this.noLegs = player.gorilla; // Gorilla Tag movement: no legs
     this.handsData = player.hands ? [[player.lx, player.ly, player.lz], [player.rx, player.ry, player.rz]] : null;
   }
 
@@ -208,7 +209,7 @@ export class Avatar {
     c.yaw += dy * k;
     c.pitch += (t.pitch - c.pitch) * k;
 
-    const headY = Math.max(1.0, c.y);
+    const headY = this.noLegs ? Math.max(0.95, c.y) : Math.max(1.0, c.y); // gorillas sit low
     this.bean.position.set(c.x, headY, c.z);
     this.bean.rotation.set(0, c.yaw, 0);
 
@@ -217,6 +218,7 @@ export class Avatar {
     const legLen = Math.max(0.1, hip);
     const s = new THREE.Vector3(Math.cos(c.yaw), 0, -Math.sin(c.yaw));
     this.legs.forEach((l, i) => {
+      l.visible = !this.noLegs;
       const side = i ? 1 : -1;
       l.position.set(c.x + s.x * side * 0.13, legLen / 2, c.z + s.z * side * 0.13);
       l.scale.set(1, legLen / 0.45, 1);

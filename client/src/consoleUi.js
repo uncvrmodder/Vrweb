@@ -12,10 +12,14 @@ function header(ctx, P, g) {
   ctx.fillStyle = '#ff2a45';
   ctx.fillRect(0, 0, P.W, 70);
   ctx.fillStyle = '#fff';
-  ctx.font = 'bold 34px system-ui, sans-serif';
+  ctx.font = 'bold 28px system-ui, sans-serif';
   ctx.textBaseline = 'middle';
   ctx.textAlign = 'left';
   ctx.fillText(`DUB NIGHT LIVE · ROOM ${g.state.code}`, 24, 36);
+  const on = g.controls.gorilla;
+  P.button('gorilla', P.W - 490, 10, 230, 50, `🦍 GORILLA TAG\nMOVEMENT: ${on ? 'ON' : 'OFF'}`, {
+    color: on ? '#8b5a2b' : '#3a3358', text: '#fff', font: 'bold 17px system-ui, sans-serif',
+  });
   P.button('mute', P.W - 250, 10, 230, 50, g.voiceMuted ? '🔇 MUTED' : '🎙 MIC ON', {
     color: g.voiceMuted ? '#555' : '#1f9d55', text: '#fff', font: 'bold 26px system-ui, sans-serif',
   });

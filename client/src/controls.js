@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { XRControllerModelFactory } from 'three/examples/jsm/webxr/XRControllerModelFactory.js';
 import { BOUNDS } from './studio.js';
+import { GorillaMover, RIG_DROP } from './gorilla.js';
 
 const SPEED = 2.4; // m/s
 const EYE = 1.6;
@@ -26,6 +27,9 @@ export class Controls {
     this.snapLatch = false;
     this.locked = false;
     this.buttonLatch = new Map();
+    // Gorilla Tag movement (VR): push off surfaces with your hands instead of the stick
+    this.gorilla = false;
+    this.mover = new GorillaMover();
 
     // ---- desktop ----
     addEventListener('keydown', (e) => {
@@ -71,9 +75,20 @@ export class Controls {
 
   setTargets(meshes) { this.targets = meshes; }
 
+  /** Turn Gorilla Tag movement on or off. */
+  setGorilla(on) {
+    this.gorilla = !!on;
+    this.mover.reset();
+    this.rig.position.y = this.gorilla && this.renderer.xr.isPresenting ? -RIG_DROP : 0;
+  }
+
+  /** Is Gorilla Tag movement actually driving the body right now (on, and in VR)? */
+  get gorillaActive() { return this.gorilla && this.renderer.xr.isPresenting; }
+
   /** Teleport so the player stands at (x, z) looking toward (lookX, lookZ). */
   placeAt(x, z, lookX = 0, lookZ = -9) {
-    this.rig.position.set(x, 0, z);
+    this.rig.position.set(x, this.gorillaActive ? -RIG_DROP : 0, z);
+    this.mover.reset();
     this.yaw = Math.atan2(-(lookX - x), -(lookZ - z));
     this.pitch = 0;
     if (this.renderer.xr.isPresenting) {
@@ -149,7 +164,7 @@ export class Controls {
         if (!gp) continue;
         const ax = gp.axes.length >= 4 ? [gp.axes[2], gp.axes[3]] : [gp.axes[0] || 0, gp.axes[1] || 0];
         if (src.handedness === 'left') {
-          move.set(ax[0], -ax[1]);
+          if (!this.gorilla) move.set(ax[0], -ax[1]); // stick movement is off in gorilla mode
         } else if (src.handedness === 'right') {
           if (Math.abs(ax[0]) > 0.7 && !this.snapLatch) {
             this.snapLatch = true;
@@ -174,6 +189,17 @@ export class Controls {
       this.rig.rotation.y = 0;
       this.camera.position.set(0, EYE, 0);
       this.camera.rotation.set(this.pitch, this.yaw, 0, 'YXZ');
+    }
+
+    if (xr && this.gorilla) {
+      const local = [null, null];
+      for (const c of this.controllers) {
+        const i = c.userData.handedness === 'left' ? 0 : c.userData.handedness === 'right' ? 1 : -1;
+        if (i >= 0 && c.visible !== false) local[i] = c.position.clone();
+      }
+      this.mover.step(dt, this.rig, local);
+    } else if (!xr && this.rig.position.y !== 0) {
+      this.rig.position.y = 0;
     }
 
     if (move.lengthSq() > 0) {

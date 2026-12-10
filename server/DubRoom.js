@@ -58,6 +58,11 @@ export class DubRoom extends Room {
       this.clients.find((c) => c.sessionId === m.to)?.send('signal', { from: client.sessionId, data: m.data });
     });
 
+    this.onMessage('gorilla', (client, m) => {
+      const p = this.state.players.get(client.sessionId);
+      if (p) p.gorilla = !!m?.on;
+    });
+
     this.onMessage('react', (client, m) => {
       const emoji = typeof m?.emoji === 'string' ? m.emoji.slice(0, 8) : '';
       if (emoji) this.broadcast('react', { from: client.sessionId, emoji });

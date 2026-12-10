@@ -57,7 +57,8 @@ export class Panel {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     const lines = String(label).split('\n');
-    lines.forEach((l, i) => ctx.fillText(l, x + w / 2, y + h / 2 + (i - (lines.length - 1) / 2) * 38));
+    const lineH = Math.round((Number(/(\d+)px/.exec(font)?.[1]) || 30) * 1.25);
+    lines.forEach((l, i) => ctx.fillText(l, x + w / 2, y + h / 2 + (i - (lines.length - 1) / 2) * lineH));
     ctx.restore();
     if (!disabled) this.buttons.push({ id, x, y, w, h });
   }

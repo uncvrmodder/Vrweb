@@ -8,6 +8,7 @@ export const Player = schema({
   booth: t.string().default(''), // role key being recorded right now ('' = not recording)
   vote: t.string().default(''), // clip id this player voted for in the lobby ('' = no vote yet)
   vr: t.boolean().default(false),
+  gorilla: t.boolean().default(false), // uses Gorilla Tag movement: shown with no legs
   // head position (world, metres) + yaw/pitch (radians)
   x: t.float32().default(0),
   y: t.float32().default(1.6),
