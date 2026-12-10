@@ -1,6 +1,6 @@
 # Dub Night Live (WebXR MVP)
 
-A multiplayer WebXR party game. 2–8 friends meet in a late-night TV studio,
+A multiplayer WebXR party game. 2–8 friends meet in a late-night TV studio (or on a rooftop, or a sunset beach),
 split a video into 2-person scenes, and each record their voices over it in a
 recording booth. Every take gets a rating, then everyone checks the results and
 watches the finished dub together on the big screen.
@@ -12,14 +12,16 @@ share the same rooms.
 
 1. **Create a room:** the host picks how many people are coming (2–8), and the room fills to that size. In the lobby the host can change it with the + / − buttons, but never below the number of people already there. Everyone talks freely in the lobby.
 2. **Vote:** everyone taps the clip they want at a console (tap again to undo). The big screen shows every clip's poster and its votes live. The host presses **Lock in the vote**: the clip with the most votes wins, a tie is a coin flip, and if nobody voted it's a surprise pick.
-3. **Casting:** the clip is split into scenes, and every scene is 2 people talking, so each scene has **Voice 1** and **Voice 2**. Players claim voices. A player can be in several scenes, but the 2 voices of a scene must be 2 different people. When the show starts, open voices are handed out evenly.
+3. **Casting:** the clip is split into scenes, and every scene is 2 people talking, so each scene has **Voice 1** and **Voice 2**. Players claim voices. A player can be in several scenes, but the 2 voices of a scene must be 2 different people. The host also picks the **map**: TV Studio, Rooftop or Sunset Beach. When the show starts, open voices are handed out evenly.
 4. **Recording booth:** each player works through their own roles at a console, in any order.
-   - **Play clip** plays the scene with its original sound, so you can learn the lines. The caption strip under the video shows your role, how long the scene is, what to say, and the video's volume (your lines are shaded).
+   - **Play clip** plays the scene so you can learn the lines. During your lines you hear the original; during the other voice's lines their voice is taken out and only the background music plays; when nobody is talking the original plays at full volume. The caption strip under the video shows your role, how long the scene is, what to say, and the video's volume (your lines are shaded).
    - **Record** gives a 3-second countdown, then plays the scene with the original sound turned down as a guide while your mic records, so you can talk along with it.
    - After a take you get a **rating** (how well your talking lines up with your lines, and how close your loudness is to the original). **Redo** to try again, **Play back** to hear it, **Keep** to send it in.
    - Voice chat is off during this phase.
 5. **Results:** when every role has a kept take (or the host skips ahead), the big screen shows the overall %, a verdict like "Don't quit your day job!", and every take's score and waveform. The host presses **Watch all the clips**.
-6. **Premiere:** everyone is moved to the seats, and the video plays again with all the recorded voices. The 2 avatars of the scene that's playing "talk", while live mics stay taped.
+6. **Premiere:** everyone is moved to the seats, and the video plays again with all the recorded voices. When nobody is talking you hear the original at full volume; under the recorded lines you hear the clip's background music (voices removed); a line nobody recorded plays the original. The 2 avatars of the scene that's playing "talk", while live mics stay taped.
+Any time, walk through the door behind the audience into the **dressing room** to change your character: colour, hat, eyes, body shape and an extra (shades, mustache, bow tie, blush, halo), or **🎲 Surprise me**. A preview of you spins on a turntable, everyone sees the change right away, and it's remembered for next time.
+
 7. **Wrap:** free chat again, and the host can choose to watch again or start a new round.
 
 ## What's in it
@@ -28,9 +30,10 @@ share the same rooms.
 |---|---|
 | 3D studio | Three.js scene built from primitives with cheap Lambert lighting (`client/src/studio.js`) |
 | Rooms of 2–8 + room codes | Colyseus room with a 4-letter code (`server/DubRoom.js`); invite links use `?room=ABCD` |
-| Avatars | Original cartoon beans: googly eyes and one of 8 hats. The head is hinged at the back like a lid, so when you talk it tips up and down, opening a big mouth (tongue and teeth inside) between head and body. X-shaped tape seals it when you're muted (`client/src/avatar.js`) |
+| Maps + dressing room | 3 maps built in code (`client/src/studio.js`): TV Studio, Rooftop (city skyline, string lights, water tower) and Sunset Beach (sea, swaying palms, tiki torches). Each has a dressing room behind the audience with a menu, mirror bulbs and a turntable preview (`drawDressing` in `client/src/consoleUi.js`, looks in `shared/looks.js`) |
+| Avatars | Original cartoon beans with a colour, one of 8 hats (or none), 4 eye styles, 3 body shapes and 5 extras. The head is hinged at the back like a lid, so when you talk it tips up and down, opening a big mouth (tongue and teeth inside) between head and body. X-shaped tape seals it when you're muted (`client/src/avatar.js`) |
 | Voice chat | Peer-to-peer WebRTC audio placed in 3D (`client/src/voice.js`). Muting is enforced twice: your own client turns off your mic, and every other client turns your volume to zero when it isn't your turn |
-| Clips | 8 clips in `client/public/clips/` (Bloopers Countdown, Favourite Block Q&A, Fight Night Promo, More Records, Pringles Commercial, Bubble-Blowing Baby, DoodleBob, The Maniac), each with its original sound (used in the booth), a poster and a volume curve. Their scenes, lines, character names and timings are in `shared/clip.js` |
+| Clips | 14 clips in `client/public/clips/` (Bloopers Countdown, Favourite Block Q&A, Fight Night Promo, More Records, Pringles Commercial, Bubble-Blowing Baby, DoodleBob, The Maniac, Hero League, McLovin, Who Are You?, Shirt Fight, Surprise!, Super Suit), each with its original sound, a background-music track with the voices removed (`<id>.bg.m4a`, made with Demucs), a poster and a volume curve. Their scenes, lines, character names and timings are in `shared/clip.js` |
 | Big screen | The portrait video plays as a video texture, kept in sync by nudging playback speed. Side panels show who's on now and who's next (`client/src/screen.js`) |
 | Recording | An AudioWorklet captures the mic on the audio clock. Only your scene is kept, as a small 16 kHz WAV with its exact clip offset (`client/src/audio.js`) |
 | Ratings | Each take is scored from 0–100%: 70% timing (talking during your lines) and 30% loudness match with the original (`client/src/score.js`) |
@@ -47,7 +50,7 @@ share the same rooms.
 
 ## Adding a clip
 
-Put a video in `client/public/clips/`. Keep its audio (the booth plays it): `ffmpeg -i in.mp4 -movflags +faststart out.mp4`. Then add an entry to `CLIPS` in `shared/clip.js` with its `aspect`, `duration`, `voices` (people talking per scene), optional `voiceNames`, `poster`, `volume` and `parts` (back-to-back time ranges, each with both voices' `lines`). It shows up in the vote automatically.
+Put a video in `client/public/clips/`. Keep its audio (the booth plays it): `ffmpeg -i in.mp4 -movflags +faststart out.mp4`. Then add an entry to `CLIPS` in `shared/clip.js` with its `aspect`, `duration`, `voices` (people talking per scene), optional `voiceNames`, `poster`, `volume`, `bg` and `parts` (back-to-back time ranges, each with both voices' `lines`). It shows up in the vote automatically. To make the background track: `pip install demucs`, then `python -m demucs --two-stems=vocals -n htdemucs clip.wav` and encode `no_vocals.wav` with `ffmpeg -i no_vocals.wav -ac 1 -c:a aac -b:a 64k <id>.bg.m4a`.
 
 ## Run it locally
 
@@ -99,7 +102,7 @@ npm test
 
 Server integration tests run a real Colyseus server with SDK clients. They cover
 codes, host-only actions, one role per player, upload validation, the premiere
-start time, host handoff, signalling relay, clock ping, and the 8-player cap.
+start time, host handoff, signalling relay, clock ping, the 8-player cap, dressing-room looks and the host's map pick. Unit tests cover Gorilla Tag movement and the walls and doorway of the dressing room.
 
 ## Deploying
 
@@ -113,4 +116,5 @@ start time, host handoff, signalling relay, clock ping, and the 8-player cap.
 - Sync accounts for audio output latency but not mic input latency (usually under 20 ms).
 - The voice mesh is peer-to-peer. That works for 8 players; an SFU would be needed for more.
 - Not built yet: voting and awards, leaderboard, hand tracking, GLB avatars.
-- `bloopers.mp4` is someone else's footage. Keep the repository private, or swap in a clip you have the rights to, before sharing publicly.
+- The background music is separated by an AI tool, so some clips may keep a faint trace of the voices or sound a bit watery.
+- The clips are other people's footage. Keep the repository private, or swap in a clip you have the rights to, before sharing publicly.

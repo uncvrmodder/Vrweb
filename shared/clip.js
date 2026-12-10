@@ -2,9 +2,10 @@
 // lives here: the video, its length, and the "parts" — the stretches of the
 // clip where one player gets to talk. Outside your part you're taped up.
 //
-// When you press Play (and while you record) the clip plays with its original
-// sound so you can talk along with it. At the premiere it plays muted, with
-// everyone's takes instead.
+// In the booth you hear the original during your own lines, and only the
+// background music (bg: voices removed) during the other voice's lines. At the
+// premiere everyone's takes play over the background music; whenever nobody is
+// talking, or a line wasn't recorded, the original plays at full volume.
 
 export const CLIPS = {
   bloopers: {
@@ -367,6 +368,252 @@ export const CLIPS = {
         { v: 2, start: 107.08, end: 108.6, text: 'And SpongeBob?' },
         { v: 1, start: 108.6, end: 110.48, text: 'Yes, Mrs. Puff?' },
         { v: 2, start: 110.92, end: 115.38, text: 'I’d like to see you after class. Six months from now.' },
+      ] },
+    ],
+  },
+  heroleague: {
+    id: 'heroleague',
+    title: 'Hero League',
+    video: '/clips/heroleague.mp4',
+    poster: '/clips/heroleague.jpg',
+    aspect: 576 / 438, // cropped to the cartoon
+    duration: 43.6,
+    voices: 2,
+    voiceNames: ['Narrator', 'The Heroes'],
+    volume: '/clips/heroleague.volume.json',
+    bg: '/clips/heroleague.bg.m4a',
+    parts: [
+      { id: 'h1', name: 'The Quickster', start: 0, end: 10.0, color: '#ffd23f', lines: [
+        { v: 1, start: 0.0, end: 5.2, text: 'The Quickster! With the uncanny ability to run really… quick!' },
+        { v: 2, start: 5.9, end: 7.44, text: 'Wanna see me run to that mountain and back?' },
+        { v: 2, start: 8.48, end: 9.72, text: 'Wanna see me do it again?' },
+      ] },
+      { id: 'h2', name: 'Captain Magma', start: 10.0, end: 19.5, color: '#ff5d73', lines: [
+        { v: 1, start: 10.3, end: 14.0, text: 'Captain Magma! Get him angry and he’s bound to erupt!' },
+        { v: 2, start: 15.3, end: 15.94, text: 'Krakatoa!' },
+      ] },
+      { id: 'h3', name: 'The Elastic Waistband', start: 19.5, end: 30.0, color: '#7ee081', lines: [
+        { v: 1, start: 20.2, end: 26.1, text: 'The Elastic Waistband! Able to stretch his body into fantastic shapes and forms!' },
+        { v: 2, start: 26.84, end: 28.78, text: 'I can finally touch my toes!' },
+      ] },
+      { id: 'h4', name: 'Miss Appear', start: 30.0, end: 43.6, color: '#c18cff', lines: [
+        { v: 1, start: 30.82, end: 35.58, text: 'And Miss Appear! Now you see her… now you don’t!' },
+        { v: 2, start: 35.86, end: 37.38, text: 'Does this outfit make me look fat?' },
+        { v: 1, start: 38.1, end: 40.92, text: 'The International Justice League of Super Acquaintances!' },
+        { v: 1, start: 41.36, end: 42.58, text: 'A subsidiary of Viacom.' },
+      ] },
+    ],
+  },
+
+  mclovin: {
+    id: 'mclovin',
+    title: 'McLovin',
+    video: '/clips/mclovin.mp4',
+    poster: '/clips/mclovin.jpg',
+    aspect: 1060 / 576, // landscape
+    duration: 94.9,
+    voices: 2,
+    voiceNames: ['Seth & Evan', 'McLovin'],
+    volume: '/clips/mclovin.volume.json',
+    bg: '/clips/mclovin.bg.m4a',
+    parts: [
+      { id: 'l1', name: 'Check It', start: 0, end: 14.4, color: '#4dd2ff', lines: [
+        { v: 1, start: 1.06, end: 3.92, text: 'Fogell, where have you been, man? You almost gave me a g**damn heart attack!' },
+        { v: 1, start: 4.44, end: 6.24, text: 'Let me see it. You p**** out or what?' },
+        { v: 2, start: 6.52, end: 9.7, text: 'No, no, man. I got it. It’s flawless. Check it.' },
+        { v: 1, start: 10.34, end: 10.64, text: 'Hawaii?' },
+        { v: 1, start: 11.14, end: 14.1, text: 'All right, that’s good. It’s hard to trace, I guess.' },
+      ] },
+      { id: 'l2', name: 'McLovin?', start: 14.4, end: 31.3, color: '#ff9f43', lines: [
+        { v: 1, start: 14.62, end: 17.54, text: 'Wait, you changed your name to McLovin?' },
+        { v: 1, start: 19.26, end: 19.62, text: 'McLovin?' },
+        { v: 1, start: 21.58, end: 24.54, text: 'What kind of a stupid name is that, Fogell? What are you trying to be, an Irish R&B singer?' },
+        { v: 2, start: 25.1, end: 27.24, text: 'They let you pick any name you want when you get down there.' },
+        { v: 1, start: 27.54, end: 29.0, text: 'And you landed on McLovin.' },
+        { v: 2, start: 29.04, end: 30.72, text: 'Yeah, it was between that and Muhammad.' },
+      ] },
+      { id: 'l3', name: 'Muhammad', start: 31.3, end: 46.36, color: '#ff5d73', lines: [
+        { v: 1, start: 31.78, end: 33.9, text: 'Why the f*** would it be between that or Muhammad?' },
+        { v: 1, start: 34.16, end: 36.18, text: 'Why don’t you pick a common name like a normal person?' },
+        { v: 2, start: 36.44, end: 39.28, text: 'Muhammad is the most commonly used name on Earth. Read a f***ing book for once.' },
+        { v: 1, start: 39.32, end: 41.04, text: 'Fogell, have you ever actually met anyone named Muhammad?' },
+        { v: 2, start: 41.28, end: 43.14, text: 'Have you ever actually met anyone named McLovin?' },
+        { v: 1, start: 43.62, end: 45.7, text: 'No, that’s why you picked a dumb f***ing name.' },
+        { v: 2, start: 45.74, end: 46.34, text: 'F*** you.' },
+      ] },
+      { id: 'l4', name: 'Number One, Number Two', start: 46.36, end: 62.7, color: '#7ee081', lines: [
+        { v: 1, start: 46.38, end: 50.92, text: 'Give me that. All right, you look like a future pedophile in this picture, number one.' },
+        { v: 1, start: 50.96, end: 54.2, text: 'Number two, it doesn’t even have a first name. It just says McLovin.' },
+        { v: 2, start: 54.24, end: 56.22, text: 'What? What name? What name?' },
+        { v: 1, start: 57.4, end: 58.22, text: 'Who are you, Seal?' },
+        { v: 1, start: 58.26, end: 62.56, text: 'Fogell, this says you’re 25 years old. Why wouldn’t you just put 21, man?' },
+      ] },
+      { id: 'l5', name: 'It’s Called Strategy', start: 62.7, end: 81.4, color: '#ffd23f', lines: [
+        { v: 2, start: 62.86, end: 64.68, text: 'Seth, Seth, Seth. Listen up, a** face.' },
+        { v: 2, start: 65.2, end: 69.92, text: 'Every day, hundreds of kids go into the liquor store with their fake IDs, and every single one says they’re 21.' },
+        { v: 2, start: 70.4, end: 73.74, text: 'How many 21-year-olds do you think there are in this town? It’s called f***ing strategy, all right?' },
+        { v: 1, start: 73.82, end: 76.92, text: 'Let’s stay calm, OK? Let’s not lose our heads. It’s a fine ID.' },
+        { v: 1, start: 77.86, end: 80.98, text: 'It’s gonna work. It’s passable, OK? This isn’t terrible.' },
+      ] },
+      { id: 'l6', name: 'I Am McLovin', start: 81.4, end: 94.9, color: '#c18cff', lines: [
+        { v: 1, start: 81.56, end: 85.0, text: 'I mean, it’s up to you, Fogell. This guy’s either gonna think “here’s another kid with a fake ID”…' },
+        { v: 1, start: 85.04, end: 88.98, text: '…or “here’s McLovin, the 25-year-old Hawaiian organ donor.”' },
+        { v: 1, start: 89.8, end: 90.9, text: 'OK? So what’s it gonna be?' },
+        { v: 2, start: 92.36, end: 93.72, text: 'I am McLovin.' },
+      ] },
+    ],
+  },
+
+  whoareyou: {
+    id: 'whoareyou',
+    title: 'Who Are You?',
+    video: '/clips/whoareyou.mp4',
+    poster: '/clips/whoareyou.jpg',
+    aspect: 576 / 426, // cropped to the film
+    duration: 40.3,
+    voices: 2,
+    voiceNames: ['Yu & Mi', 'Carter'],
+    volume: '/clips/whoareyou.volume.json',
+    bg: '/clips/whoareyou.bg.m4a',
+    parts: [
+      { id: 'y1', name: 'Who Are You?', start: 0, end: 12.72, color: '#ff9f43', lines: [
+        { v: 1, start: 0.0, end: 1.58, text: 'May I help you?' },
+        { v: 2, start: 2.7, end: 5.06, text: 'We’ll be asking the questions, old man. Who are you?' },
+        { v: 1, start: 5.1, end: 5.46, text: 'Yu.' },
+        { v: 2, start: 5.52, end: 6.46, text: 'No, not me. You!' },
+        { v: 1, start: 6.52, end: 7.56, text: 'Yes. I am Yu.' },
+        { v: 2, start: 7.6, end: 9.56, text: 'Just answer the damn question! Who are you?' },
+        { v: 1, start: 9.6, end: 10.6, text: 'I have told you.' },
+        { v: 2, start: 10.68, end: 11.6, text: 'Are you deaf?' },
+        { v: 1, start: 11.66, end: 12.7, text: 'No, Mi is blind.' },
+      ] },
+      { id: 'y2', name: 'You Blind', start: 12.72, end: 20.95, color: '#ffd23f', lines: [
+        { v: 2, start: 12.74, end: 14.14, text: 'I’m not blind, you blind!' },
+        { v: 1, start: 14.18, end: 15.64, text: 'That is what I just said.' },
+        { v: 2, start: 15.7, end: 16.5, text: 'You just said what?' },
+        { v: 1, start: 16.54, end: 18.22, text: 'I did not say “what.” I said “Yu.”' },
+        { v: 2, start: 18.28, end: 19.26, text: 'That’s what I’m asking you!' },
+        { v: 1, start: 19.3, end: 20.2, text: 'And Yu is answering.' },
+        { v: 2, start: 20.24, end: 20.9, text: 'Shut up!' },
+      ] },
+      { id: 'y3', name: 'He’s Mi and I’m Yu', start: 20.95, end: 40.3, color: '#5ef0d0', lines: [
+        { v: 2, start: 21.0, end: 21.5, text: 'You!' },
+        { v: 1, start: 21.56, end: 22.0, text: 'Yes?' },
+        { v: 2, start: 22.16, end: 23.86, text: 'Not you, him. What’s your name?' },
+        { v: 1, start: 23.9, end: 24.34, text: 'Mi.' },
+        { v: 2, start: 24.4, end: 24.96, text: 'Yes, you!' },
+        { v: 1, start: 25.0, end: 26.04, text: 'I am Mi.' },
+        { v: 1, start: 26.08, end: 27.9, text: 'He’s Mi, and I’m Yu.' },
+        { v: 2, start: 27.94, end: 31.9, text: 'And I’m about to whoop your old a**, man, ’cause I’m sick of playing games! You, me…' },
+        { v: 2, start: 32.6, end: 34.2, text: '…everybody’s a** around here! Him!' },
+        { v: 2, start: 34.3, end: 36.4, text: 'I’mma kick his a**! I’m sick of it!' },
+        { v: 1, start: 36.44, end: 37.06, text: 'Let me help you.' },
+        { v: 2, start: 37.1, end: 38.2, text: 'Lee, no! Lee, no!' },
+      ] },
+    ],
+  },
+
+  shirtfight: {
+    id: 'shirtfight',
+    title: 'Shirt Fight',
+    video: '/clips/shirtfight.mp4',
+    poster: '/clips/shirtfight.jpg',
+    aspect: 576 / 320, // cropped to the show (landscape)
+    duration: 25.1,
+    voices: 2,
+    voiceNames: ['Ted', 'John'],
+    volume: '/clips/shirtfight.volume.json',
+    bg: '/clips/shirtfight.bg.m4a',
+    parts: [
+      { id: 't1', name: 'I Like Your Shirt', start: 0, end: 8.45, color: '#ff9f43', lines: [
+        { v: 1, start: 0.0, end: 0.88, text: 'I like your shirt.' },
+        { v: 2, start: 1.44, end: 2.12, text: 'I like your shirt.' },
+        { v: 1, start: 2.44, end: 3.44, text: 'I love your shirt.' },
+        { v: 2, start: 3.6, end: 5.16, text: 'I f***ing lied. I hate your shirt.' },
+        { v: 1, start: 5.28, end: 6.76, text: 'You hate my shirt? F*** you!' },
+        { v: 2, start: 6.84, end: 8.4, text: 'F*** you and your f***ing shirt!' },
+      ] },
+      { id: 't2', name: 'Fight!', start: 8.45, end: 25.1, color: '#ff5d73', lines: [
+        { v: 1, start: 8.52, end: 10.9, text: 'Don’t talk about my shirt! I’ll f***ing kill you, m***********!' },
+        { v: 2, start: 11.0, end: 14.52, text: 'I’ll f***ing kill you and f*** your shirt, you piece of s***! F*** you!' },
+        { v: 1, start: 18.9, end: 22.04, text: 'I’ll use your shirt to choke you out like a b****!' },
+        { v: 2, start: 22.16, end: 24.66, text: 'I’ll strangle you and your whole f***ing family!' },
+      ] },
+    ],
+  },
+
+  surprise: {
+    id: 'surprise',
+    title: 'Surprise!',
+    video: '/clips/surprise.mp4',
+    poster: '/clips/surprise.jpg',
+    aspect: 576 / 1024, // portrait
+    duration: 55.2,
+    voices: 2,
+    voiceNames: ['Doakes', 'Dexter & Guard'],
+    volume: '/clips/surprise.volume.json',
+    bg: '/clips/surprise.bg.m4a',
+    parts: [
+      { id: 'x1', name: 'Spin Me a Story', start: 0, end: 14.7, color: '#4dd2ff', lines: [
+        { v: 1, start: 1.02, end: 1.66, text: 'Surprise, m***********.' },
+        { v: 2, start: 4.04, end: 4.96, text: 'Are you following me now?' },
+        { v: 1, start: 5.12, end: 6.62, text: 'You better have a hell of a reason for being here.' },
+        { v: 2, start: 6.76, end: 7.82, text: 'I’m looking for my sister.' },
+        { v: 1, start: 8.1, end: 8.84, text: 'In a cargo box?' },
+        { v: 2, start: 9.72, end: 10.96, text: 'Yeah, I’m kind of working on a theory.' },
+        { v: 1, start: 11.18, end: 14.58, text: 'You forget you work for the f***ing cops? We love theories. Come on, spin me a story, a**hole.' },
+      ] },
+      { id: 'x2', name: 'On My Time', start: 14.7, end: 28.2, color: '#ff9f43', lines: [
+        { v: 2, start: 14.78, end: 16.34, text: 'What I do on my time is my business, Sergeant.' },
+        { v: 1, start: 16.56, end: 18.56, text: 'Yeah, me too. And I’m on my time now.' },
+        { v: 1, start: 18.98, end: 20.66, text: 'There’s no lieutenant here to save your a**.' },
+        { v: 1, start: 20.88, end: 21.96, text: 'So don’t f*** with me, Morgan.' },
+        { v: 2, start: 22.5, end: 23.92, text: 'All right, you got me.' },
+        { v: 2, start: 24.9, end: 26.66, text: 'I ordered some furniture from Thailand.' },
+        { v: 2, start: 26.9, end: 27.92, text: 'I was waiting for it to be delivered.' },
+      ] },
+      { id: 'x3', name: 'Security!', start: 28.2, end: 55.2, color: '#c18cff', lines: [
+        { v: 2, start: 39.66, end: 41.72, text: '(Guard) Hey, what the hell’s going on over here?' },
+        { v: 2, start: 42.14, end: 43.86, text: '(Guard) Security! I need to get somebody down here right now.' },
+        { v: 1, start: 44.02, end: 44.84, text: 'Miami Metro PD.' },
+        { v: 2, start: 45.44, end: 46.56, text: '(Guard) Yeah? Well, is this guy under arrest?' },
+        { v: 2, start: 46.8, end: 47.56, text: '(Dexter) That’s a good question.' },
+        { v: 1, start: 49.26, end: 50.24, text: 'You’re connected to this.' },
+        { v: 1, start: 51.1, end: 54.4, text: 'I don’t know how, but I’m going to find out. And some of what I find is going to stick to your a**.' },
+      ] },
+    ],
+  },
+
+  supersuit: {
+    id: 'supersuit',
+    title: 'Super Suit',
+    video: '/clips/supersuit.mp4',
+    poster: '/clips/supersuit.jpg',
+    aspect: 1008 / 576, // landscape
+    duration: 32.3,
+    voices: 2,
+    voiceNames: ['Frozone', 'Honey'],
+    volume: '/clips/supersuit.volume.json',
+    bg: '/clips/supersuit.bg.m4a',
+    parts: [
+      { id: 'u1', name: 'Where Is My Super Suit?', start: 0, end: 14.7, color: '#4dd2ff', lines: [
+        { v: 1, start: 0.86, end: 1.4, text: 'Honey?' },
+        { v: 2, start: 2.2, end: 2.6, text: 'What?' },
+        { v: 1, start: 2.9, end: 4.4, text: 'Where’s my super suit?' },
+        { v: 2, start: 4.6, end: 5.0, text: 'What?' },
+        { v: 1, start: 5.28, end: 8.34, text: 'Where. Is. My. Super. Suit?' },
+        { v: 2, start: 8.62, end: 10.48, text: 'I, uh, put it away.' },
+        { v: 1, start: 10.76, end: 11.22, text: 'Where?' },
+        { v: 2, start: 11.8, end: 13.78, text: 'Why do you need to know?' },
+        { v: 1, start: 13.88, end: 14.62, text: 'I need it!' },
+      ] },
+      { id: 'u2', name: 'The Greater Good', start: 14.7, end: 32.3, color: '#ffd23f', lines: [
+        { v: 2, start: 14.8, end: 15.1, text: 'Uh-uh!' },
+        { v: 2, start: 15.22, end: 20.14, text: 'Don’t you think about running off doing no derring-do. We’ve been planning this dinner for two months!' },
+        { v: 1, start: 20.28, end: 21.52, text: 'The public is in danger!' },
+        { v: 2, start: 21.56, end: 23.6, text: 'My evening’s in danger!' },
+        { v: 1, start: 23.76, end: 27.16, text: 'You tell me where my suit is, woman! We are talking about the greater good!' },
+        { v: 2, start: 27.5, end: 32.22, text: 'Greater good? I am your wife! I’m the greatest good you are ever gonna get!' },
       ] },
     ],
   },

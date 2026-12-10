@@ -188,6 +188,29 @@ test('host picks how many people are coming', async () => {
   for (const r of [host, b, c, d]) await r.leave();
 });
 
+test('dressing room looks and the host’s map pick sync to everyone', async () => {
+  const host = await new Client(BASE).create('dub', { name: 'Hosty' });
+  const guest = await new Client(BASE).joinById(host.roomId, { name: 'Guesty' });
+  await until(() => host.state.players?.size === 2);
+  assert.equal(host.state.mapId, 'studio');
+
+  guest.send('customize', { color: '#3b6cff', look: 2, eyes: 2, body: 1, extra: 5 });
+  await until(() => host.state.players.get(guest.sessionId).extra === 5);
+  const gp = host.state.players.get(guest.sessionId);
+  assert.deepEqual([gp.color, gp.look, gp.eyes, gp.body, gp.extra], ['#3b6cff', 2, 2, 1, 5]);
+  guest.send('customize', { color: 'red; evil', look: 99, eyes: -1 }); // junk is ignored or clamped
+  await wait(150);
+  assert.equal(host.state.players.get(guest.sessionId).color, '#3b6cff');
+
+  guest.send('chooseMap', { mapId: 'beach' }); // only the host picks
+  await wait(150);
+  assert.equal(host.state.mapId, 'studio');
+  host.send('chooseMap', { mapId: 'nowhere' });
+  host.send('chooseMap', { mapId: 'rooftop' });
+  await until(() => guest.state.mapId === 'rooftop');
+  await host.leave(); await guest.leave();
+});
+
 test('rejects a ninth player', async () => {
   const rooms = [];
   const first = await new Client(BASE).create('dub', { name: 'P0' });

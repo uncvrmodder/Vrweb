@@ -215,7 +215,7 @@ export function voteBoard(ctx, cards, footer) {
     const dark = c.leading;
     ctx.textAlign = 'center';
     ctx.fillStyle = dark ? '#141024' : '#fff';
-    ctx.font = `bold ${rows > 1 ? 19 : 24}px system-ui, sans-serif`;
+    ctx.font = `bold ${cols > 5 ? 16 : rows > 1 ? 19 : 24}px system-ui, sans-serif`;
     ctx.fillText(c.title, x + cw / 2, top + ph + (rows > 1 ? 24 : 32), cw - 8);
     let y = top + ph + (rows > 1 ? 52 : 96);
     if (rows === 1) {
