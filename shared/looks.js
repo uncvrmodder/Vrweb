@@ -9,7 +9,7 @@ export const HATS = ['Cap', 'Beanie', 'Top hat', 'Party hat', 'Crown', 'Propelle
 export const NO_HAT = 8;
 export const EYES = ['Googly', 'Big', 'Sleepy', 'Mixed'];
 export const BODIES = ['Classic', 'Tall', 'Round'];
-export const EXTRAS = ['None', 'Shades', 'Mustache', 'Bow tie', 'Blush', 'Halo'];
+export const EXTRAS = ['None', 'Shades', 'Mustache', 'Bow tie', 'Blush', 'Halo', 'Chicken'];
 
 const pick = (v, n, fallback = 0) => (Number.isInteger(v) && v >= 0 && v < n ? v : fallback);
 

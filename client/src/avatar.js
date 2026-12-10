@@ -109,6 +109,8 @@ const G = {
   knot: new THREE.SphereGeometry(0.022, 8, 6),
   blush: new THREE.CircleGeometry(0.045, 14),
   halo: new THREE.TorusGeometry(0.16, 0.022, 8, 24),
+  beak: new THREE.ConeGeometry(0.09, 0.2, 18),
+  wattle: new THREE.SphereGeometry(0.05, 16, 12),
   shirt: new THREE.CylinderGeometry(0.314, 0.322, 0.43, 32, 1, true),
   collar: new THREE.TorusGeometry(0.31, 0.018, 6, 32),
   sleeve: new THREE.CylinderGeometry(0.082, 0.09, 0.15, 14, 1, true),
@@ -127,6 +129,8 @@ const M = {
   sole: toon('#2a2438'),
   shadow: new THREE.MeshBasicMaterial({ color: '#000', transparent: true, depthWrite: false }),
   blush: new THREE.MeshBasicMaterial({ color: '#ff8fb1', transparent: true, opacity: 0.75 }),
+  beak: toon('#ffd60a', { emissive: '#3d3000' }),
+  wattle: toon('#e8142c', { emissive: '#300008' }),
 };
 const MOUTH_Y = -0.14; // where the head meets the body
 const BODY_BOTTOM = -0.61; // centre of the rounded bottom
@@ -234,6 +238,7 @@ export class Avatar {
     const key = `${player.color}|${player.look}|${player.eyes || 0}|${player.body || 0}|${player.extra || 0}`;
     if (key === this.lookKey) return;
     this.lookKey = key;
+    this.wattle = null;
     // throw away the old look
     if (this.vis) {
       this.bean.remove(this.vis);
@@ -367,6 +372,27 @@ export class Avatar {
         const halo = add(lid, G.halo, M.gold, 0, player.look === NO_HAT ? 0.45 : 0.72, 0);
         halo.rotation.x = Math.PI / 2;
         this.hat.userData.halo = halo;
+        break;
+      }
+      case 6: { // chicken: a yellow beak in two halves (it opens when you talk) and a red wattle under it
+        const beak = (parent, y, flat) => {
+          const b = add(parent, G.beak, M.beak, 0, y, -0.36);
+          b.rotation.x = -Math.PI / 2; // point forwards
+          b.scale.set(1.15, 1, flat); // (local z is up/down once it's turned)
+          outline(b, 1.1);
+          return b;
+        };
+        beak(lid, MOUTH_Y + 0.045, 0.55); // top half moves with the head
+        beak(vis, MOUTH_Y - 0.028, 0.4); // bottom half stays on the body
+        this.wattle = new THREE.Group(); // hangs from under the beak and wobbles
+        this.wattle.position.set(0, MOUTH_Y - 0.045, -0.345);
+        vis.add(this.wattle);
+        for (const s of [-1, 1]) {
+          const lobe = add(this.wattle, G.wattle, M.wattle, s * 0.02, -0.07, 0);
+          lobe.scale.set(0.6, 1.55, 0.55);
+          lobe.rotation.z = s * 0.12; // droops in a little V
+          outline(lobe, 1.1);
+        }
         break;
       }
       default:
@@ -545,6 +571,10 @@ export class Avatar {
     this.level += (level - this.level) * 0.35;
     // the head is a lid: it tips up (and snaps shut) with the voice
     this.head.rotation.x = this.level * MOUTH_OPEN;
+    if (this.wattle) { // the gobbler swings with your voice and as you move
+      this.wattle.rotation.x = Math.sin(this.t * 9) * this.level * 0.5 + Math.sin(this.t * 2.1) * 0.06;
+      this.wattle.rotation.z = Math.sin(this.t * 6.3) * this.level * 0.35;
+    }
     this.brows.forEach((b, i) => { b.position.y = b.userData.baseY + this.level * 0.045 + Math.sin(this.t * 0.7 + i) * 0.004; });
     this.tape.visible = this.taped;
     this.ring.material.opacity = this.level * 0.8;

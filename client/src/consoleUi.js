@@ -335,7 +335,7 @@ export function drawDressing(ctx, P, g) {
   row('Hat', 140, HATS, 'look', me.look, 92);
   row('Eyes', 200, EYES, 'eyes', me.eyes, 160);
   row('Body', 260, BODIES, 'body', me.body, 160);
-  row('Extra', 320, EXTRAS, 'extra', me.extra, 140);
+  row('Extra', 320, EXTRAS, 'extra', me.extra, Math.min(140, Math.floor((1010 - 150) / EXTRAS.length) - 4));
   P.button('cust:random', 150, 400, 280, 72, '🎲 Surprise me', { color: '#c18cff', text: '#141024', font: '800 28px Nunito, system-ui, sans-serif' });
   ctx.fillStyle = '#bbb'; ctx.font = '600 22px Nunito, system-ui, sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
   ctx.fillText('Everyone sees your new look right away.', 460, 420);
