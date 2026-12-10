@@ -67,6 +67,7 @@ export class BigScreen {
     this.video.src = clip.video;
     this.video.poster = clip.poster || '';
     this.video.load();
+    this.withStrip = null; // force a re-layout for the new clip's shape
     this.layout(false);
   }
 
@@ -75,10 +76,12 @@ export class BigScreen {
     if (this.withStrip === withStrip && this.clipAspect) return;
     this.withStrip = withStrip;
     const clip = { aspect: this.clipAspect || 576 / 1024 };
-    const h = withStrip ? this.height - this.stripH - 0.12 : this.height;
-    const w = h * clip.aspect;
+    const room = withStrip ? this.height - this.stripH - 0.12 : this.height;
+    // wide (landscape) clips are capped so the side panels keep some room
+    const w = Math.min(room * clip.aspect, this.width * 0.6);
+    const h = w / clip.aspect;
     this.videoMesh.scale.set(w, h, 1);
-    this.videoMesh.position.y = (this.height - h) / 2;
+    this.videoMesh.position.y = (this.height - room) / 2; // centred in the area above the strip
     this.stripMesh.visible = withStrip;
     this.key = ''; // side panels depend on the video width
   }
@@ -188,36 +191,47 @@ export function voteBoard(ctx, cards, footer) {
   ctx.fillStyle = '#ffd23f';
   ctx.font = 'bold 44px Georgia, serif';
   ctx.fillText('VOTE FOR TONIGHT’S CLIP', INFO_W / 2, 56);
-  const n = cards.length, gap = 18;
-  const cw = Math.min(230, (INFO_W - gap * (n + 1)) / n);
-  const x0 = (INFO_W - (cw * n + gap * (n - 1))) / 2;
-  const top = 80, ph = 300;
+  // one row for up to 4 clips, two rows beyond that
+  const n = cards.length, gap = 16;
+  const rows = n > 4 ? 2 : 1, cols = Math.ceil(n / rows);
+  const cw = Math.min(230, (INFO_W - gap * (cols + 1)) / cols);
+  const ch = (INFO_H - 80 - 40 - gap * (rows - 1)) / rows;
+  const ph = ch - (rows > 1 ? 66 : 110); // poster height
   cards.forEach((c, i) => {
-    const x = x0 + i * (cw + gap);
+    const row = Math.floor(i / cols), col = i % cols;
+    const inRow = Math.min(cols, n - row * cols);
+    const x0 = (INFO_W - (cw * inRow + gap * (inRow - 1))) / 2;
+    const x = x0 + col * (cw + gap), top = 76 + row * (ch + gap);
     ctx.fillStyle = c.leading ? '#ffd23f' : 'rgba(255,255,255,0.12)';
-    roundRect(ctx, x - 5, top - 5, cw + 10, 440, 14); ctx.fill();
+    roundRect(ctx, x - 5, top - 5, cw + 10, ch + 4, 14); ctx.fill();
     ctx.fillStyle = '#0d0a1a';
     ctx.fillRect(x, top, cw, ph);
     if (c.poster) {
       // fit the poster inside the box, keeping its shape
-      const s = Math.min(cw / c.poster.naturalWidth, ph / c.poster.naturalHeight);
-      const w = c.poster.naturalWidth * s, h = c.poster.naturalHeight * s;
+      const k = Math.min(cw / c.poster.naturalWidth, ph / c.poster.naturalHeight);
+      const w = c.poster.naturalWidth * k, h = c.poster.naturalHeight * k;
       ctx.drawImage(c.poster, x + (cw - w) / 2, top + (ph - h) / 2, w, h);
     }
-    ctx.fillStyle = c.leading ? '#141024' : '#fff';
-    ctx.font = `bold ${c.title.length > 18 ? 20 : 24}px system-ui, sans-serif`;
-    ctx.fillText(c.title, x + cw / 2, top + ph + 32, cw - 8);
-    ctx.font = '18px system-ui, sans-serif';
-    ctx.fillStyle = c.leading ? '#3a2a00' : '#bbb';
-    ctx.fillText(c.info, x + cw / 2, top + ph + 56);
-    ctx.font = 'bold 30px system-ui, sans-serif';
-    ctx.fillStyle = c.leading ? '#141024' : '#ffd23f';
-    ctx.fillText(`🗳 ${c.votes}`, x + cw / 2 - 30, top + ph + 96);
-    c.voters.slice(0, 8).forEach((col, k) => {
-      ctx.fillStyle = col;
-      ctx.beginPath(); ctx.arc(x + cw / 2 + 20 + (k % 4) * 18, top + ph + 78 + Math.floor(k / 4) * 18, 7, 0, Math.PI * 2); ctx.fill();
+    const dark = c.leading;
+    ctx.textAlign = 'center';
+    ctx.fillStyle = dark ? '#141024' : '#fff';
+    ctx.font = `bold ${rows > 1 ? 19 : 24}px system-ui, sans-serif`;
+    ctx.fillText(c.title, x + cw / 2, top + ph + (rows > 1 ? 24 : 32), cw - 8);
+    let y = top + ph + (rows > 1 ? 52 : 96);
+    if (rows === 1) {
+      ctx.font = '18px system-ui, sans-serif';
+      ctx.fillStyle = dark ? '#3a2a00' : '#bbb';
+      ctx.fillText(c.info, x + cw / 2, top + ph + 56);
+    }
+    ctx.font = `bold ${rows > 1 ? 24 : 30}px system-ui, sans-serif`;
+    ctx.fillStyle = dark ? '#141024' : '#ffd23f';
+    ctx.fillText(`🗳 ${c.votes}`, x + cw / 2 - 30, y);
+    c.voters.slice(0, 8).forEach((col2, k) => {
+      ctx.fillStyle = col2;
+      ctx.beginPath(); ctx.arc(x + cw / 2 + 18 + (k % 4) * 16, y - 16 + Math.floor(k / 4) * 15, 6, 0, Math.PI * 2); ctx.fill();
     });
   });
+  ctx.textAlign = 'center';
   ctx.fillStyle = '#ccc';
   ctx.font = '22px system-ui, sans-serif';
   ctx.fillText(footer, INFO_W / 2, INFO_H - 12);

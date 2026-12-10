@@ -102,15 +102,22 @@ export function drawConsole(ctx, P, g) {
     ctx.textAlign = 'left'; ctx.fillStyle = '#fff'; ctx.font = 'bold 24px system-ui, sans-serif';
     ctx.fillText('🗳 Vote for tonight’s clip:', 520, 198);
     const top = Math.max(0, ...tally.values());
+    // one column for up to 4 clips, two columns beyond that
+    const cols = g.clips.length > 4 ? 2 : 1;
+    const rowsN = Math.ceil(g.clips.length / cols);
+    const bw = cols > 1 ? 236 : 480, bh = cols > 1 ? 66 : 60, step = bh + 6;
     for (const [i, clip] of g.clips.entries()) {
       const votes = tally.get(clip.id) || 0;
       const mine = myVote === clip.id;
       const lead = votes > 0 && votes === top;
-      P.button(`vote:${clip.id}`, 520, 212 + i * 66, 480, 60,
-        `${mine ? '✓ ' : ''}${clip.title} · ${Math.round(clip.duration)}s   🗳 ${votes}${lead ? ' 🔥' : ''}`,
-        { color: mine ? '#ffd23f' : '#2b2546', text: mine ? '#141024' : '#fff', font: `bold ${clip.title.length > 22 ? 20 : 22}px system-ui, sans-serif` });
+      const x = 520 + (i % cols) * (bw + 8), by = 212 + Math.floor(i / cols) * step;
+      const label = cols > 1
+        ? `${mine ? '✓ ' : ''}${clip.title}\n🗳 ${votes}${lead ? ' 🔥' : ''} · ${Math.round(clip.duration)}s`
+        : `${mine ? '✓ ' : ''}${clip.title} · ${Math.round(clip.duration)}s   🗳 ${votes}${lead ? ' 🔥' : ''}`;
+      P.button(`vote:${clip.id}`, x, by, bw, bh, label,
+        { color: mine ? '#ffd23f' : '#2b2546', text: mine ? '#141024' : '#fff', font: `bold ${cols > 1 ? 18 : clip.title.length > 22 ? 20 : 22}px system-ui, sans-serif` });
     }
-    const y = 212 + g.clips.length * 66 + 4;
+    const y = 212 + rowsN * step + 2;
     if (isHost) {
       P.button('lockVote', 520, y, 480, 566 - y, `🎬 LOCK IN THE VOTE (${voted}/${here} voted)`,
         { color: '#ff2a45', text: '#fff', font: 'bold 26px system-ui, sans-serif' });

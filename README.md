@@ -28,9 +28,9 @@ share the same rooms.
 |---|---|
 | 3D studio | Three.js scene built from primitives with cheap Lambert lighting (`client/src/studio.js`) |
 | Rooms of 2–8 + room codes | Colyseus room with a 4-letter code (`server/DubRoom.js`); invite links use `?room=ABCD` |
-| Avatars | Original cartoon beans: googly eyes, a mouth that moves with your voice, one of 8 hats, and X-shaped tape when muted (`client/src/avatar.js`) |
+| Avatars | Original cartoon beans: googly eyes and one of 8 hats. The head is hinged at the back like a lid, so when you talk it tips up and down, opening a big mouth (tongue and teeth inside) between head and body. X-shaped tape seals it when you're muted (`client/src/avatar.js`) |
 | Voice chat | Peer-to-peer WebRTC audio placed in 3D (`client/src/voice.js`). Muting is enforced twice: your own client turns off your mic, and every other client turns your volume to zero when it isn't your turn |
-| Clips | 4 clips in `client/public/clips/` (Bloopers Countdown, Favourite Block Q&A, Fight Night Promo, More Records), each with its original sound (used in the booth), a poster and a volume curve. Their scenes, lines, character names and timings are in `shared/clip.js` |
+| Clips | 8 clips in `client/public/clips/` (Bloopers Countdown, Favourite Block Q&A, Fight Night Promo, More Records, Pringles Commercial, Bubble-Blowing Baby, DoodleBob, The Maniac), each with its original sound (used in the booth), a poster and a volume curve. Their scenes, lines, character names and timings are in `shared/clip.js` |
 | Big screen | The portrait video plays as a video texture, kept in sync by nudging playback speed. Side panels show who's on now and who's next (`client/src/screen.js`) |
 | Recording | An AudioWorklet captures the mic on the audio clock. Only your scene is kept, as a small 16 kHz WAV with its exact clip offset (`client/src/audio.js`) |
 | Ratings | Each take is scored from 0–100%: 70% timing (talking during your lines) and 30% loudness match with the original (`client/src/score.js`) |
