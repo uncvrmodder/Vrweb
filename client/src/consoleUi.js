@@ -1,7 +1,7 @@
 // Draws the producer console screen for the current phase. Each button id is
 // handled in Game.handleClick.
 import { roundRect } from './panel.js';
-import { roleKeys } from '../../shared/clip.js';
+import { roleKeys, voiceLabel } from '../../shared/clip.js';
 import { verdict } from './score.js';
 
 export const REACTIONS = ['😂', '👏', '😮', '🔥'];
@@ -34,16 +34,22 @@ function title(ctx, text, sub) {
   }
 }
 
-function playerList(ctx, g, x, y) {
-  ctx.font = '26px system-ui, sans-serif';
+function playerList(ctx, g, x, y, { rowH = 38, size = 26, extra } = {}) {
+  ctx.font = `${size}px system-ui, sans-serif`;
   ctx.textAlign = 'left';
   let i = 0;
   g.state.players.forEach((p, id) => {
-    const yy = y + i * 38;
+    const yy = y + i * rowH;
     ctx.fillStyle = p.color;
     ctx.beginPath(); ctx.arc(x + 10, yy - 8, 10, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = '#fff';
-    ctx.fillText(p.name + (id === g.state.hostId ? ' 👑' : '') + (id === g.myId ? ' (you)' : '') + (p.vr ? ' 🥽' : ''), x + 30, yy);
+    const name = p.name + (id === g.state.hostId ? ' 👑' : '') + (id === g.myId ? ' (you)' : '') + (p.vr ? ' 🥽' : '');
+    ctx.fillText(name, x + 30, yy);
+    if (extra) {
+      const [text, color] = extra(p, id);
+      ctx.fillStyle = color;
+      ctx.fillText(text, x + 40 + ctx.measureText(name).width, yy);
+    }
     i++;
   });
 }
@@ -78,26 +84,39 @@ export function drawConsole(ctx, P, g) {
 
   if (phase === 'lobby') {
     const n = g.state.maxPlayers, here = g.state.players.size;
-    title(ctx, 'The Green Room', `Invite friends with code ${g.state.code} · ${here}/${n} joined`);
-    playerList(ctx, g, 24, 210);
+    const tally = g.voteTally();
+    const voted = [...g.state.players.values()].filter((p) => p.vote).length;
+    const myVote = g.me?.vote || '';
+    title(ctx, 'The Green Room', `Invite friends with code ${g.state.code} · ${here}/${n} joined · vote for a clip!`);
+    playerList(ctx, g, 24, 214, { rowH: 32, size: 22, extra: (p) => (p.vote ? ['✓ voted', '#7ee081'] : ['…', '#777']) });
     // how many people are coming
-    ctx.fillStyle = '#fff'; ctx.font = 'bold 24px system-ui, sans-serif'; ctx.textAlign = 'left';
-    ctx.fillText('Players coming:', 540, 430);
+    ctx.fillStyle = '#fff'; ctx.font = 'bold 22px system-ui, sans-serif'; ctx.textAlign = 'left';
+    ctx.fillText('Players coming:', 24, 486);
     if (isHost) {
-      P.button('size:-', 540, 450, 70, 64, '−', { color: '#3a3358', text: '#fff', disabled: n <= Math.max(2, here) });
-      P.button('size:+', 720, 450, 70, 64, '+', { color: '#3a3358', text: '#fff', disabled: n >= 8 });
+      P.button('size:-', 210, 456, 60, 56, '−', { color: '#3a3358', text: '#fff', disabled: n <= Math.max(2, here) });
+      P.button('size:+', 360, 456, 60, 56, '+', { color: '#3a3358', text: '#fff', disabled: n >= 8 });
     }
-    ctx.fillStyle = '#ffd23f'; ctx.font = 'bold 44px system-ui, sans-serif'; ctx.textAlign = 'center';
-    ctx.fillText(String(n), isHost ? 665 : 760, isHost ? 498 : 432);
-    ctx.textAlign = 'left';
-    ctx.fillStyle = '#fff';
-    ctx.font = 'bold 26px system-ui, sans-serif';
-    ctx.fillText(isHost ? 'Pick tonight’s clip:' : 'Waiting for the host to pick a clip…', 540, 200);
+    ctx.fillStyle = '#ffd23f'; ctx.font = 'bold 40px system-ui, sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText(String(n), isHost ? 315 : 240, 500);
+    // the vote
+    ctx.textAlign = 'left'; ctx.fillStyle = '#fff'; ctx.font = 'bold 24px system-ui, sans-serif';
+    ctx.fillText('🗳 Vote for tonight’s clip:', 520, 198);
+    const top = Math.max(0, ...tally.values());
+    for (const [i, clip] of g.clips.entries()) {
+      const votes = tally.get(clip.id) || 0;
+      const mine = myVote === clip.id;
+      const lead = votes > 0 && votes === top;
+      P.button(`vote:${clip.id}`, 520, 212 + i * 66, 480, 60,
+        `${mine ? '✓ ' : ''}${clip.title} · ${Math.round(clip.duration)}s   🗳 ${votes}${lead ? ' 🔥' : ''}`,
+        { color: mine ? '#ffd23f' : '#2b2546', text: mine ? '#141024' : '#fff', font: `bold ${clip.title.length > 22 ? 20 : 22}px system-ui, sans-serif` });
+    }
+    const y = 212 + g.clips.length * 66 + 4;
     if (isHost) {
-      for (const [i, clip] of g.clips.entries()) {
-        P.button(`clip:${clip.id}`, 540, 222 + i * 150, 460, 130,
-          `▶ ${clip.title}\n${clip.parts.length} scenes · ${clip.voices || 1} voices each`, { font: 'bold 28px system-ui, sans-serif' });
-      }
+      P.button('lockVote', 520, y, 480, 566 - y, `🎬 LOCK IN THE VOTE (${voted}/${here} voted)`,
+        { color: '#ff2a45', text: '#fff', font: 'bold 26px system-ui, sans-serif' });
+    } else {
+      ctx.fillStyle = '#bbb'; ctx.font = '22px system-ui, sans-serif';
+      ctx.fillText(myVote ? `${voted}/${here} voted · the host locks it in` : 'Tap a clip to vote (tap again to undo)', 520, y + 34);
     }
     return;
   }
@@ -119,7 +138,7 @@ export function drawConsole(ctx, P, g) {
         const owner = g.state.cast.get(key);
         const mine = owner === g.myId;
         const op = owner ? g.state.players.get(owner) : null;
-        P.button(`claim:${key}`, 350 + k * 215, y, 205, rowH, `Voice ${k + 1}: ${op ? (mine ? '★ YOU' : op.name.slice(0, 8)) : 'open'}`, {
+        P.button(`claim:${key}`, 350 + k * 215, y, 205, rowH, `${voiceLabel(clip, k + 1)}: ${op ? (mine ? '★ YOU' : op.name.slice(0, 8)) : 'open'}`, {
           color: op ? op.color : '#3a3358', text: op ? '#111' : '#fff', font: 'bold 20px system-ui, sans-serif',
           disabled: (!!owner && !mine) || (!owner && iHaveOne), dimmed: owner ? 0.8 : 0.3, selected: mine,
         });
@@ -128,7 +147,7 @@ export function drawConsole(ctx, P, g) {
     ctx.textBaseline = 'alphabetic';
     if (isHost) {
       P.button('startShow', 800, 168, 200, 200, '🎙 START\nRECORDING', { color: '#ff2a45', text: '#fff', font: 'bold 28px system-ui, sans-serif' });
-      P.button('newRound', 800, 384, 200, 60, '↩ Change clip', { color: '#444', text: '#fff', font: 'bold 22px system-ui, sans-serif' });
+      P.button('newRound', 800, 384, 200, 60, '↩ Back to vote', { color: '#444', text: '#fff', font: 'bold 22px system-ui, sans-serif' });
     }
     ctx.fillStyle = '#bbb'; ctx.font = '18px system-ui, sans-serif'; ctx.textAlign = 'left';
     const hint = ['Every scene is 2 people.', 'Watch it, then record', 'along with the clip.', 'Open roles get', 'handed out.'];
@@ -148,7 +167,7 @@ export function drawConsole(ctx, P, g) {
       // your roles
       mine.forEach((r, i) => {
         const rec = g.state.recordings.get(r.key);
-        const label = `${r.part.name} · V${r.voice} · ${Math.round(r.part.end - r.part.start)}s${rec ? `  ✓ ${rec.score.toFixed(0)}%` : ''}`;
+        const label = `${r.part.name} · ${voiceLabel(g.clip, r.voice)} · ${Math.round(r.part.end - r.part.start)}s${rec ? `  ✓ ${rec.score.toFixed(0)}%` : ''}`;
         P.button(`role:${r.key}`, 24, 172 + i * 54, 540, 48, label, {
           color: sel?.key === r.key ? '#ffd23f' : rec ? '#244a33' : '#2e2850', text: sel?.key === r.key ? '#111' : '#fff',
           font: 'bold 21px system-ui, sans-serif', selected: sel?.key === r.key,
@@ -205,7 +224,7 @@ export function drawConsole(ctx, P, g) {
     ctx.fillStyle = '#aaa'; ctx.font = '20px system-ui, sans-serif';
     mine.forEach((r, i) => {
       const rec = g.state.recordings.get(r.key);
-      ctx.fillText(`${r.part.name} V${r.voice}: ${rec ? rec.score.toFixed(2) + '%' : 'no take'}`, 560, 200 + i * 28);
+      ctx.fillText(`${r.part.name} · ${voiceLabel(g.clip, r.voice)}: ${rec ? rec.score.toFixed(2) + '%' : 'no take'}`, 560, 200 + i * 28);
     });
     if (isHost) P.button('watchAll', 24, P.H - 110, 976, 90, '▶ WATCH ALL THE CLIPS', { color: '#ffd23f', font: 'bold 38px system-ui, sans-serif' });
     return;

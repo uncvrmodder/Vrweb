@@ -3,9 +3,9 @@
 // results with ratings, and the premiere.
 import * as THREE from 'three';
 import { VRButton } from 'three/examples/jsm/webxr/VRButton.js';
-import { CLIPS, getClip, partAt, roleKeys, LEAD_SECONDS } from '../../shared/clip.js';
+import { CLIPS, getClip, partAt, roleKeys, voiceLabel, LEAD_SECONDS } from '../../shared/clip.js';
 import { buildStudio, SEATS, CONSOLES, SCREEN } from './studio.js';
-import { BigScreen, titleCard, sidePanels, bigBadge, drawCaptionStrip, miniWave } from './screen.js';
+import { BigScreen, voteBoard, titleCard, sidePanels, bigBadge, drawCaptionStrip, miniWave } from './screen.js';
 import { Panel, textSprite } from './panel.js';
 import { Avatar, Reactions } from './avatar.js';
 import { Controls } from './controls.js';
@@ -96,7 +96,7 @@ export class Game {
   /** Name of whoever voices `voice` in `part`. */
   voiceName(part, voice) {
     const id = this.state.cast.get(`${part.id}:${voice}`);
-    return id === this.myId ? 'YOU' : this.state.players.get(id)?.name || `Voice ${voice}`;
+    return id === this.myId ? 'YOU' : this.state.players.get(id)?.name || voiceLabel(this.clip, voice);
   }
 
   /**
@@ -198,6 +198,12 @@ export class Game {
 
   async initNetwork() {
     const room = this.room;
+    room.onMessage('voteResult', ({ clipId, votes, tie }) => {
+      const clip = getClip(clipId);
+      if (!clip) return;
+      const why = votes === 0 ? 'Nobody voted, so it’s a surprise!' : tie ? `Tied at ${votes}, and the coin flip picked it!` : `${votes} vote${votes > 1 ? 's' : ''}`;
+      this.hud.toast(`🗳 The vote is in: ${clip.title}! (${why})`, 5000);
+    });
     room.onMessage('react', ({ from, emoji }) => {
       const pos = new THREE.Vector3();
       if (from === this.myId) {
@@ -288,7 +294,7 @@ export class Game {
   computeUiKey() {
     const s = this.state;
     let k = `${s.phase}|${s.hostId}|${s.clipId}|${s.recordings.size}|${this.voiceMuted}|${s.maxPlayers}|${this.booth.role}|${this.booth.mode}|${this.booth.error}|${this.booth.take?.score}`;
-    s.players.forEach((p, id) => { k += `|${id}:${p.name}:${p.submitted}:${p.vr}:${p.booth}`; });
+    s.players.forEach((p, id) => { k += `|${id}:${p.name}:${p.submitted}:${p.vr}:${p.booth}:${p.vote}`; });
     s.cast.forEach((id, role) => { k += `|${role}=${id}`; });
     s.recordings.forEach((r, role) => { k += `|${role}:${r.score}`; });
     if (this.local) k += `|${Math.ceil(this.localTime() - this.local.part.start)}`;
@@ -505,7 +511,8 @@ export class Game {
     switch (cmd) {
       case 'mute': this.voiceMuted = !this.voiceMuted; return;
       case 'size': return this.room.send('setSize', { size: this.state.maxPlayers + (arg === '+' ? 1 : -1) });
-      case 'clip': return this.room.send('chooseClip', { clipId: arg });
+      case 'vote': return this.room.send('vote', { clipId: arg });
+      case 'lockVote': return this.room.send('lockVote');
       case 'claim': return this.room.send('claim', { role: arg });
       case 'startShow': return this.room.send('startShow');
       case 'role': return this.selectRole(arg);
@@ -552,7 +559,7 @@ export class Game {
         recording: ['🔴 RECORDING', '#ff4f6a'], review: [`${take?.score?.toFixed(2)}%`, '#ff4fd8'], playback: ['▶ Your take', '#ff4fd8'], uploading: ['Saving…', '#aaa'],
       }[mode] || ['', '#aaa'];
       const kept = s.recordings.get(role.key);
-      const left = [['YOUR ROLE', '#aaa', 24], [`Voice ${role.voice}`, '#ffd23f', 40], [role.part.name, '#fff', 28], [len, '#aaa', 24]];
+      const left = [['YOUR ROLE', '#aaa', 24], [voiceLabel(this.clip, role.voice), '#ffd23f', 40], [role.part.name, '#fff', 28], [len, '#aaa', 24]];
       let right;
       if (mode === 'countdown') right = [['RECORDING IN', '#fff', 28], [String(Math.max(1, Math.ceil(role.part.start - t))), '#ff2a45', 110]];
       else if (mode === 'review' && take) right = [['YOUR RATING', '#aaa', 24], [`${take.score.toFixed(2)}%`, '#ff4fd8', 54], [verdict(take.score), '#fff', 28]];
@@ -561,7 +568,7 @@ export class Game {
       sc.draw(`R|${role.key}|${mode}|${right.map((r) => r[0]).join('/')}`, (ctx) => sidePanels(ctx, sc.videoFrac, left, right, mode === 'recording' || mode === 'countdown' ? '#ff2a45' : '#4dd2ff'));
       const tq = t == null ? 'idle' : Math.round(t * 20);
       sc.drawStrip(`R|${role.key}|${mode}|${tq}|${!!this.volume}|${take?.score}`, (ctx, W, H) => drawCaptionStrip(ctx, W, H, {
-        role: `YOUR ROLE: Voice ${role.voice} · ${role.part.name}`,
+        role: `YOUR ROLE: ${voiceLabel(this.clip, role.voice)} · ${role.part.name}`,
         status: mode === 'idle' ? len : status[0], statusColor: status[1],
         part: role.part, t: this.local ? t : null, myVoice: role.voice,
         names: { 1: this.voiceName(role.part, 1), 2: this.voiceName(role.part, 2) },
@@ -633,8 +640,38 @@ export class Game {
       sc.draw(k, (ctx) => titleCard(ctx, [['STARRING', '#fff', 32], ...this.leaderboard().map((row, i) => [`${i === 0 ? '🏆 ' : ''}${row.name}: ${row.avg.toFixed(2)}%`, row.color, 28])]));
     } else {
       const waiting = s.maxPlayers - s.players.size;
-      sc.draw(`L|${s.code}|${s.players.size}|${s.maxPlayers}`, (ctx) => titleCard(ctx, [[`Room code: ${s.code}`, '#fff', 34], [`${s.players.size} of ${s.maxPlayers} joined`, '#ffd23f', 30], [waiting > 0 ? `Waiting for ${waiting} more…` : 'Everyone’s here! The host picks a clip at a console.', '#ccc', 26]]));
+      const tally = this.voteTally();
+      const top = Math.max(0, ...tally.values());
+      const cards = this.clips.map((clip) => {
+        const voters = [];
+        s.players.forEach((p) => { if (p.vote === clip.id) voters.push(p.color); });
+        return { title: clip.title, poster: this.poster(clip), votes: voters.length, voters, leading: voters.length > 0 && voters.length === top, info: `${clip.parts.length} scenes · ${Math.round(clip.duration)}s` };
+      });
+      const voted = [...s.players.values()].filter((p) => p.vote).length;
+      const footer = `Room ${s.code} · ${s.players.size}/${s.maxPlayers} joined${waiting > 0 ? ` · waiting for ${waiting} more` : ''} · ${voted} voted`;
+      sc.draw(`V|${footer}|${cards.map((c) => c.voters.join(',')).join('/')}|${this.postersLoaded}`, (ctx) => voteBoard(ctx, cards, footer));
     }
+  }
+
+  /** Votes per clip id in the lobby. */
+  voteTally() {
+    const tally = new Map(this.clips.map((c) => [c.id, 0]));
+    this.state.players.forEach((p) => { if (tally.has(p.vote)) tally.set(p.vote, tally.get(p.vote) + 1); });
+    return tally;
+  }
+
+  /** A clip's poster image (loads once; the vote board redraws when it arrives). */
+  poster(clip) {
+    this.posters ??= new Map();
+    this.postersLoaded ??= 0;
+    if (!this.posters.has(clip.id)) {
+      const img = new Image();
+      img.onload = () => { this.postersLoaded++; };
+      img.src = clip.poster;
+      this.posters.set(clip.id, img);
+    }
+    const img = this.posters.get(clip.id);
+    return img.complete && img.naturalWidth ? img : null;
   }
 
   /** Average score per player, best first. */

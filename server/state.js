@@ -6,6 +6,7 @@ export const Player = schema({
   look: t.uint8().default(0), // which hat / avatar style
   submitted: t.boolean().default(false), // has kept a take for every role this round
   booth: t.string().default(''), // role key being recorded right now ('' = not recording)
+  vote: t.string().default(''), // clip id this player voted for in the lobby ('' = no vote yet)
   vr: t.boolean().default(false),
   // head position (world, metres) + yaw/pitch (radians)
   x: t.float32().default(0),

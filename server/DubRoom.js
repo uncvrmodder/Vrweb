@@ -1,6 +1,6 @@
 import { Room } from '@colyseus/core';
 import { DubState, Player, Recording } from './state.js';
-import { getClip, rolesOf, roleKeys, MAX_PLAYERS, PLAYER_COLORS, LEAD_SECONDS } from '../shared/clip.js';
+import { CLIPS, getClip, rolesOf, roleKeys, MAX_PLAYERS, PLAYER_COLORS, LEAD_SECONDS } from '../shared/clip.js';
 
 // Room code -> live room, so the HTTP upload route can find a room.
 export const roomsByCode = new Map();
@@ -71,13 +71,29 @@ export class DubRoom extends Room {
       this.setMatchmaking({ maxClients: size });
     });
 
-    this.onMessage('chooseClip', (client, m) => {
-      if (!this.isHost(client) || !['lobby', 'wrap'].includes(this.state.phase)) return;
+    // Lobby vote for which clip to dub. Voting for the same clip again takes the vote back.
+    this.onMessage('vote', (client, m) => {
+      if (this.state.phase !== 'lobby') return;
+      const p = this.state.players.get(client.sessionId);
       const clip = getClip(m?.clipId);
-      if (!clip) return;
+      if (!p || !clip) return;
+      p.vote = p.vote === clip.id ? '' : clip.id;
+    });
+
+    // Host closes the vote: the clip with the most votes wins (a tie is a coin
+    // flip between the leaders, and no votes at all picks any clip).
+    this.onMessage('lockVote', (client) => {
+      if (!this.isHost(client) || this.state.phase !== 'lobby') return;
+      const tally = new Map(Object.keys(CLIPS).map((id) => [id, 0]));
+      this.state.players.forEach((p) => { if (tally.has(p.vote)) tally.set(p.vote, tally.get(p.vote) + 1); });
+      const top = Math.max(...tally.values());
+      const leaders = [...tally.keys()].filter((id) => tally.get(id) === top);
+      const winner = leaders[Math.floor(Math.random() * leaders.length)];
       this.resetRound();
-      this.state.clipId = clip.id;
+      this.state.players.forEach((p) => { p.vote = ''; });
+      this.state.clipId = winner;
       this.state.phase = 'casting';
+      this.broadcast('voteResult', { clipId: winner, votes: top, tie: leaders.length > 1 && top > 0 });
     });
 
     // Toggle a role. A player may hold several roles, a role has one player,

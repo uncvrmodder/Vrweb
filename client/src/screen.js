@@ -174,6 +174,55 @@ export function titleCard(ctx, lines) {
   });
 }
 
+/**
+ * Lobby vote: one card per clip with its poster, title and votes.
+ * cards: [{title, info, poster (Image|null), votes, voters: [colors], leading}]
+ */
+export function voteBoard(ctx, cards, footer) {
+  const g = ctx.createLinearGradient(0, 0, INFO_W, INFO_H);
+  g.addColorStop(0, '#1b0f3a'); g.addColorStop(1, '#4a1240');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, INFO_W, INFO_H);
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'alphabetic';
+  ctx.fillStyle = '#ffd23f';
+  ctx.font = 'bold 44px Georgia, serif';
+  ctx.fillText('VOTE FOR TONIGHT’S CLIP', INFO_W / 2, 56);
+  const n = cards.length, gap = 18;
+  const cw = Math.min(230, (INFO_W - gap * (n + 1)) / n);
+  const x0 = (INFO_W - (cw * n + gap * (n - 1))) / 2;
+  const top = 80, ph = 300;
+  cards.forEach((c, i) => {
+    const x = x0 + i * (cw + gap);
+    ctx.fillStyle = c.leading ? '#ffd23f' : 'rgba(255,255,255,0.12)';
+    roundRect(ctx, x - 5, top - 5, cw + 10, 440, 14); ctx.fill();
+    ctx.fillStyle = '#0d0a1a';
+    ctx.fillRect(x, top, cw, ph);
+    if (c.poster) {
+      // fit the poster inside the box, keeping its shape
+      const s = Math.min(cw / c.poster.naturalWidth, ph / c.poster.naturalHeight);
+      const w = c.poster.naturalWidth * s, h = c.poster.naturalHeight * s;
+      ctx.drawImage(c.poster, x + (cw - w) / 2, top + (ph - h) / 2, w, h);
+    }
+    ctx.fillStyle = c.leading ? '#141024' : '#fff';
+    ctx.font = `bold ${c.title.length > 18 ? 20 : 24}px system-ui, sans-serif`;
+    ctx.fillText(c.title, x + cw / 2, top + ph + 32, cw - 8);
+    ctx.font = '18px system-ui, sans-serif';
+    ctx.fillStyle = c.leading ? '#3a2a00' : '#bbb';
+    ctx.fillText(c.info, x + cw / 2, top + ph + 56);
+    ctx.font = 'bold 30px system-ui, sans-serif';
+    ctx.fillStyle = c.leading ? '#141024' : '#ffd23f';
+    ctx.fillText(`🗳 ${c.votes}`, x + cw / 2 - 30, top + ph + 96);
+    c.voters.slice(0, 8).forEach((col, k) => {
+      ctx.fillStyle = col;
+      ctx.beginPath(); ctx.arc(x + cw / 2 + 20 + (k % 4) * 18, top + ph + 78 + Math.floor(k / 4) * 18, 7, 0, Math.PI * 2); ctx.fill();
+    });
+  });
+  ctx.fillStyle = '#ccc';
+  ctx.font = '22px system-ui, sans-serif';
+  ctx.fillText(footer, INFO_W / 2, INFO_H - 12);
+}
+
 /** Side panels around the video. left/right: arrays of [text, color, size]. */
 export function sidePanels(ctx, frac, left, right, accent = '#ff2a45') {
   ctx.fillStyle = '#0d0a1a';

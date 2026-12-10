@@ -59,6 +59,112 @@ export const CLIPS = {
       ] },
     ],
   },
+
+  minecon: {
+    id: 'minecon',
+    title: 'Favourite Block Q&A',
+    video: '/clips/minecon.mp4',
+    poster: '/clips/minecon.jpg',
+    aspect: 576 / 1022,
+    duration: 50.2,
+    voices: 2,
+    voiceNames: ['Fan', 'Speaker'],
+    volume: '/clips/minecon.volume.json',
+    parts: [
+      { id: 'm1', name: 'Favourite Block', start: 0, end: 17.2, color: '#7ee081', lines: [
+        { v: 1, start: 1.56, end: 4.92, text: 'What is your favourite block in Minecraft?' },
+        { v: 2, start: 6.02, end: 12.86, text: 'Favourite block. I’ve got to say, I like the slime blocks because you can bounce around and do interesting stuff with that.' },
+        { v: 2, start: 13.38, end: 16.76, text: 'But a diamond block, I guess. Of course.' },
+      ] },
+      { id: 'm2', name: 'Take It Away', start: 17.2, end: 31.5, color: '#4dd2ff', lines: [
+        { v: 1, start: 17.38, end: 26.02, text: 'I’ve got one more question. If you had the power to, what block would you take away from Minecraft?' },
+        { v: 2, start: 26.5, end: 28.74, text: 'Take away… that’s a really good question.' },
+      ] },
+      { id: 'm3', name: 'Soul Sand', start: 31.5, end: 50.2, color: '#ff9f43', lines: [
+        { v: 2, start: 32.22, end: 33.64, text: 'Soul sand I find pretty annoying.' },
+        { v: 2, start: 34.12, end: 38.96, text: 'The Nether is really… I always die in the Nether multiple times, I’m sure you know.' },
+        { v: 2, start: 39.48, end: 40.96, text: 'But soul sand just makes it so much worse.' },
+        { v: 2, start: 41.08, end: 44.58, text: 'Say you’re running away from a ghast, you get stuck on soul sand, it’s not going to end well.' },
+        { v: 2, start: 44.92, end: 46.68, text: 'So maybe soul sand. I’m not too sure.' },
+        { v: 1, start: 47.8, end: 48.3, text: 'Thank you.' },
+        { v: 2, start: 48.68, end: 49.3, text: 'No worries.' },
+      ] },
+    ],
+  },
+
+  fightpromo: {
+    id: 'fightpromo',
+    title: 'Fight Night Promo',
+    video: '/clips/fightpromo.mp4',
+    poster: '/clips/fightpromo.jpg',
+    aspect: 576 / 634,
+    duration: 100.5,
+    voices: 2,
+    voiceNames: ['Trash Talker', 'Preacher'],
+    volume: '/clips/fightpromo.volume.json',
+    parts: [
+      { id: 'f1', name: 'This Old Man', start: 0, end: 16.9, color: '#ff5d73', lines: [
+        { v: 1, start: 0, end: 3.12, text: 'As far as I’m concerned, this Saturday night…' },
+        { v: 1, start: 3.42, end: 4.7, text: '…there’s not even going to be a fight.' },
+        { v: 1, start: 5.32, end: 7.06, text: 'I’m going to mercy kill this old man.' },
+        { v: 2, start: 7.8, end: 11.42, text: 'Derek is a very rude person, but soon he will learn manners.' },
+        { v: 2, start: 12.8, end: 16.62, text: 'I will torture his body so that his soul learns to be humble.' },
+      ] },
+      { id: 'f2', name: 'God’s Instrument', start: 16.9, end: 39.5, color: '#ffd23f', lines: [
+        { v: 1, start: 17.2, end: 21.8, text: 'I’m going to dance around him while he’s trying to hit me with his cane, old man.' },
+        { v: 2, start: 23.06, end: 24.64, text: 'God chose me for this fight.' },
+        { v: 2, start: 25.48, end: 30.18, text: 'God is the teacher. Derek is the student, and I am God’s instrument.' },
+        { v: 2, start: 31.94, end: 35.84, text: 'When I squeeze your lungs, Derek, and you beg me for life…' },
+        { v: 2, start: 36.66, end: 39.0, text: '…then your heart will open up to the Lord.' },
+      ] },
+      { id: 'f3', name: 'Round One', start: 39.5, end: 67.5, color: '#c18cff', lines: [
+        { v: 1, start: 39.9, end: 42.1, text: 'I’m going to knock him out round one, b****.' },
+        { v: 1, start: 43.06, end: 45.56, text: 'Wait. What did he say there?' },
+        { v: 1, start: 46.44, end: 47.6, text: 'Look, God chose him?' },
+        { v: 1, start: 49.18, end: 51.6, text: 'That doesn’t even make sense, really.' },
+        { v: 2, start: 52.62, end: 66.1, text: 'When you are paralyzed from the neck down, then your family will gather around your hospital bed to see the new day.' },
+      ] },
+      { id: 'f4', name: 'Is This Crazy?', start: 67.5, end: 86.0, color: '#5ef0d0', lines: [
+        { v: 1, start: 68.96, end: 75.68, text: 'Okay, he know we just talking here, right? I mean, we just getting people interested in the fight.' },
+        { v: 1, start: 76.0, end: 78.06, text: 'Because I’m sorry, is this ***** crazy?' },
+        { v: 2, start: 79.44, end: 83.36, text: 'God’s lessons are so beautiful.' },
+      ] },
+      { id: 'f5', name: 'Not Fair', start: 86.0, end: 100.5, color: '#ff7ad9', lines: [
+        { v: 2, start: 87.66, end: 89.16, text: 'God’s lessons are beautiful.' },
+        { v: 1, start: 89.56, end: 91.16, text: 'I was like, who put this fight together?' },
+        { v: 1, start: 92.06, end: 98.68, text: 'If y’all got an actual crazy person for me to fight, well, that’s not fair to me.' },
+        { v: 1, start: 99.22, end: 99.84, text: 'Or him.' },
+      ] },
+    ],
+  },
+
+  morerecords: {
+    id: 'morerecords',
+    title: 'More Records',
+    video: '/clips/morerecords.mp4',
+    poster: '/clips/morerecords.jpg',
+    aspect: 576 / 1024,
+    duration: 24.4,
+    voices: 2,
+    voiceNames: ['Guest', 'Coach'],
+    volume: '/clips/morerecords.volume.json',
+    parts: [
+      { id: 'r1', name: 'More Successful', start: 0, end: 8.95, color: '#4dd2ff', lines: [
+        { v: 1, start: 0, end: 0.78, text: 'What do you want from me?' },
+        { v: 1, start: 2.12, end: 3.8, text: 'How much more successful do you want me to be?' },
+        { v: 2, start: 4.36, end: 4.98, text: 'More successful.' },
+        { v: 1, start: 5.58, end: 7.3, text: 'How many records can my records break?' },
+        { v: 2, start: 8.0, end: 8.88, text: 'More records.' },
+      ] },
+      { id: 'r2', name: 'Same Beast', start: 8.95, end: 24.4, color: '#ffd23f', lines: [
+        { v: 1, start: 9.5, end: 10.82, text: 'But I’m the best.' },
+        { v: 2, start: 11.44, end: 14.74, text: 'But are you a different animal and the same beast?' },
+        { v: 1, start: 16.4, end: 18.24, text: 'What the f*** does that mean?!' },
+        { v: 2, start: 20.32, end: 20.96, text: 'You’re welcome.' },
+        { v: 1, start: 22.56, end: 24.12, text: 'What the f*** is he talking about?' },
+      ] },
+    ],
+  },
 };
 
 export const DEFAULT_CLIP_ID = 'bloopers';
@@ -77,6 +183,11 @@ export function rolesOf(clip) {
   if (!clip) return [];
   const n = clip.voices || 1;
   return clip.parts.flatMap((part) => Array.from({ length: n }, (_, i) => ({ key: `${part.id}:${i + 1}`, part, n: i + 1 })));
+}
+
+/** What a voice is called in this clip: a character name if the clip has one, else 'Voice n'. */
+export function voiceLabel(clip, n) {
+  return clip?.voiceNames?.[n - 1] || `Voice ${n}`;
 }
 
 /** Role keys of one part. */

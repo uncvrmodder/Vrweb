@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Client } from '@colyseus/sdk';
 import { createServer } from '../server/index.js';
-import { getClip, partAt, rolesOf } from '../shared/clip.js';
+import { CLIPS, getClip, partAt, rolesOf } from '../shared/clip.js';
 
 const PORT = 25670 + Math.floor(Math.random() * 100);
 const BASE = `http://localhost:${PORT}`;
@@ -29,20 +29,22 @@ test.after(async () => {
 });
 
 test('clip parts cover the clip in order, two voices each', () => {
-  const clip = getClip('bloopers');
-  let t = 0;
-  for (const p of clip.parts) {
-    assert.equal(p.start, t);
-    assert.ok(p.end > p.start);
-    t = p.end;
-  }
-  assert.equal(t, clip.duration);
-  assert.equal(partAt(clip, 20).id, 'p5');
-  assert.equal(partAt(clip, 99), null);
-  assert.equal(rolesOf(clip).length, 14, 'two voices per scene');
-  for (const p of clip.parts) {
-    assert.ok(p.lines.length > 0, `${p.id} has captions`);
-    for (const l of p.lines) assert.ok(l.start >= p.start && l.end <= p.end && [1, 2].includes(l.v), `${p.id} line inside its scene`);
+  const bloopers = getClip('bloopers');
+  assert.equal(partAt(bloopers, 20).id, 'p5');
+  assert.equal(partAt(bloopers, 99), null);
+  assert.equal(rolesOf(bloopers).length, 14, 'two voices per scene');
+  assert.ok(Object.keys(CLIPS).length >= 4, 'several clips to vote on');
+  for (const clip of Object.values(CLIPS)) {
+    let t = 0;
+    for (const p of clip.parts) {
+      assert.equal(p.start, t, `${clip.id}/${p.id} starts where the last ended`);
+      assert.ok(p.end > p.start);
+      t = p.end;
+      assert.ok(p.lines.length > 0, `${clip.id}/${p.id} has captions`);
+      for (const l of p.lines) assert.ok(l.start >= p.start && l.end <= p.end && [1, 2].includes(l.v), `${clip.id}/${p.id} line inside its scene`);
+      assert.deepEqual(new Set(p.lines.map((l) => l.v)), new Set([1, 2]), `${clip.id}/${p.id} both voices talk`);
+    }
+    assert.equal(t, clip.duration, `${clip.id} parts reach the end`);
   }
 });
 
@@ -58,12 +60,25 @@ test('full round: codes, casting, auto-assign, show uploads, premiere', async ()
   assert.notEqual(hp.look, gp.look);
   assert.notEqual(hp.color, gp.color);
 
-  // Only the host can choose the clip.
-  guest.send('chooseClip', { clipId: 'bloopers' });
+  // Everyone votes on the clip; only the host can close the vote.
+  let result = null;
+  host.onMessage('voteResult', (m) => { result = m; });
+  guest.send('vote', { clipId: 'nope' });
+  host.send('vote', { clipId: 'minecon' });
+  guest.send('vote', { clipId: 'bloopers' });
+  await until(() => host.state.players.get(guest.sessionId).vote === 'bloopers' && hp.vote === 'minecon');
+  host.send('vote', { clipId: 'minecon' }); // voting again takes it back
+  await until(() => hp.vote === '');
+  host.send('vote', { clipId: 'bloopers' });
+  await until(() => hp.vote === 'bloopers');
+  guest.send('lockVote');
   await wait(150);
   assert.equal(host.state.phase, 'lobby');
-  host.send('chooseClip', { clipId: 'bloopers' });
-  await until(() => host.state.phase === 'casting');
+  host.send('lockVote');
+  await until(() => host.state.phase === 'casting' && result);
+  assert.equal(host.state.clipId, 'bloopers');
+  assert.deepEqual(result, { clipId: 'bloopers', votes: 2, tie: false });
+  assert.equal(hp.vote, '');
 
   // One player per role; two voices of a scene must be different players;
   // claiming again releases.
