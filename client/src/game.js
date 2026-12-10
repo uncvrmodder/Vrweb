@@ -16,6 +16,11 @@ import { drawConsole, REACTIONS } from './consoleUi.js';
 import { takeEnvelope, scoreTake, verdict, encodeEnv, decodeEnv } from './score.js';
 
 const SEND_HZ = 20;
+const LINE_PAD = 0.12; // seconds of the original kept either side of your lines
+/** Is clip time t inside one of `voice`'s lines in this part (with a little padding)? */
+function isMyLine(part, voice, t) {
+  return part.lines.some((l) => l.v === voice && t >= l.start - LINE_PAD && t <= l.end + LINE_PAD);
+}
 const GUIDE_VOLUME = 0.45; // the original's volume while you record along with it
 
 export class Game {
@@ -416,8 +421,9 @@ export class Game {
     if (mode === 'playback' && this.booth.take) {
       this.audio.schedule(this.booth.take.buffer, clipStart + (this.booth.take.offset - role.part.start), 1.3);
     }
-    this.screen.setSound(mode !== 'playback', mode === 'record' ? GUIDE_VOLUME : 1);
-    this.local = { clipStart, part: role.part, role, mode };
+    // The original sound starts silent: updateBooth turns it up only during your own lines.
+    this.screen.setSound(mode !== 'playback', 0);
+    this.local = { clipStart, part: role.part, role, mode, base: mode === 'record' ? GUIDE_VOLUME : 1 };
     this.booth.mode = mode === 'record' ? 'countdown' : mode === 'preview' ? 'playing' : 'playback';
     this.booth.error = '';
   }
@@ -434,6 +440,15 @@ export class Game {
     const t = this.localTime();
     const { part, mode } = this.local;
     if (this.booth.mode === 'countdown' && t >= part.start) this.booth.mode = 'recording';
+    if (mode !== 'playback') {
+      // You only hear your own lines from the original: the other voice (and the
+      // gaps between lines) are cut, so you hear just your part and the other
+      // person's voice never leaks into your take.
+      const mine = isMyLine(part, this.local.role.voice, t);
+      const target = mine ? this.local.base : 0;
+      const v = this.screen.video;
+      v.volume = target > v.volume ? Math.min(target, v.volume + 0.15) : Math.max(target, v.volume - 0.15);
+    }
     if (t > part.end + 0.4) {
       if (mode === 'record') this.finishTake();
       else { this.stopLocal(); this.booth.mode = this.booth.take ? 'review' : 'idle'; }
