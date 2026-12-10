@@ -1,10 +1,12 @@
 import { Room } from '@colyseus/core';
 import { DubState, Player, Recording } from './state.js';
+import { cleanLook } from '../shared/looks.js';
 import { CLIPS, getClip, rolesOf, roleKeys, MAX_PLAYERS, PLAYER_COLORS, LEAD_SECONDS } from '../shared/clip.js';
 
 // Room code -> live room, so the HTTP upload route can find a room.
 export const roomsByCode = new Map();
 
+const MAP_IDS = ['studio', 'rooftop', 'beach']; // see client/src/studio.js
 const CODE_LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ'; // no I / O
 const MAX_RECORDING_BYTES = 8 * 1024 * 1024;
 
@@ -56,6 +58,21 @@ export class DubRoom extends Room {
     this.onMessage('signal', (client, m) => {
       if (!m || typeof m.to !== 'string') return;
       this.clients.find((c) => c.sessionId === m.to)?.send('signal', { from: client.sessionId, data: m.data });
+    });
+
+    // Character customization from the dressing room.
+    this.onMessage('customize', (client, m) => {
+      const p = this.state.players.get(client.sessionId);
+      if (!p) return;
+      const look = cleanLook(m);
+      if (look.color) p.color = look.color;
+      p.look = look.look; p.eyes = look.eyes; p.body = look.body; p.extra = look.extra;
+    });
+
+    // The host picks the map (in the lobby, or while casting before recording starts).
+    this.onMessage('chooseMap', (client, m) => {
+      if (!this.isHost(client) || !['lobby', 'casting'].includes(this.state.phase)) return;
+      if (MAP_IDS.includes(m?.mapId)) this.state.mapId = m.mapId;
     });
 
     this.onMessage('gorilla', (client, m) => {

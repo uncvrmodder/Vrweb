@@ -2,7 +2,7 @@
 // move, right stick snap-turn, trigger to press screens, A/B/X/Y reactions).
 import * as THREE from 'three';
 import { XRControllerModelFactory } from 'three/examples/jsm/webxr/XRControllerModelFactory.js';
-import { BOUNDS } from './studio.js';
+import { clampToStudio } from './studio.js';
 import { GorillaMover } from './gorilla.js';
 
 const SPEED = 2.4; // m/s
@@ -213,10 +213,9 @@ export class Controls {
     }
     // keep the head inside the studio
     const head = this.headPosition();
-    const cx = THREE.MathUtils.clamp(head.x, BOUNDS.minX, BOUNDS.maxX) - head.x;
-    const cz = THREE.MathUtils.clamp(head.z, BOUNDS.minZ, BOUNDS.maxZ) - head.z;
-    this.rig.position.x += cx;
-    this.rig.position.z += cz;
+    const [hx, hz] = clampToStudio(head.x, head.z);
+    this.rig.position.x += hx - head.x;
+    this.rig.position.z += hz - head.z;
 
     // hover feedback
     for (const t of this.targets) t.userData.panel.setHover(null);

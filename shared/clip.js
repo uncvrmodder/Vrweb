@@ -16,6 +16,7 @@ export const CLIPS = {
     duration: 68.0, // seconds
     voices: 2, // every scene is two people talking: two roles per part
     volume: '/clips/bloopers.volume.json', // loudness of the original audio, for the meter under the video
+    bg: '/clips/bloopers.bg.m4a', // the background music with the voices taken out
     // Captions were auto-transcribed and tidied by hand: who says what (v: 1 or 2)
     // is a best guess. Edit freely; times are in seconds of the whole clip.
     parts: [
@@ -70,6 +71,7 @@ export const CLIPS = {
     voices: 2,
     voiceNames: ['Fan', 'Speaker'],
     volume: '/clips/minecon.volume.json',
+    bg: '/clips/minecon.bg.m4a', // the background music with the voices taken out
     parts: [
       { id: 'm1', name: 'Favourite Block', start: 0, end: 17.2, color: '#7ee081', lines: [
         { v: 1, start: 1.56, end: 4.92, text: 'What is your favourite block in Minecraft?' },
@@ -102,6 +104,7 @@ export const CLIPS = {
     voices: 2,
     voiceNames: ['Trash Talker', 'Preacher'],
     volume: '/clips/fightpromo.volume.json',
+    bg: '/clips/fightpromo.bg.m4a', // the background music with the voices taken out
     parts: [
       { id: 'f1', name: 'This Old Man', start: 0, end: 16.9, color: '#ff5d73', lines: [
         { v: 1, start: 0, end: 3.12, text: 'As far as I’m concerned, this Saturday night…' },
@@ -148,6 +151,7 @@ export const CLIPS = {
     voices: 2,
     voiceNames: ['Guest', 'Coach'],
     volume: '/clips/morerecords.volume.json',
+    bg: '/clips/morerecords.bg.m4a', // the background music with the voices taken out
     parts: [
       { id: 'r1', name: 'More Successful', start: 0, end: 8.95, color: '#4dd2ff', lines: [
         { v: 1, start: 0, end: 0.78, text: 'What do you want from me?' },
@@ -175,6 +179,7 @@ export const CLIPS = {
     voices: 2,
     voiceNames: ['Grandpa', 'The Kids'],
     volume: '/clips/pringles.volume.json',
+    bg: '/clips/pringles.bg.m4a', // the background music with the voices taken out
     parts: [
       { id: 'q1', name: 'Stack Flavors', start: 0, end: 13.2, color: '#ff5d73', lines: [
         { v: 1, start: 0, end: 2.02, text: 'Stack Pringles flavors. Make new ones.' },
@@ -209,6 +214,7 @@ export const CLIPS = {
     duration: 168.5,
     voices: 2,
     volume: '/clips/goofygoober.volume.json',
+    bg: '/clips/goofygoober.bg.m4a', // the background music with the voices taken out
     parts: [
       { id: 'b1', name: 'Bubble Party', start: 0, end: 16.6, color: '#ff7ad9', lines: [
         { v: 1, start: 0, end: 2.5, text: 'Patrick, you call that a distraction?' },
@@ -275,6 +281,7 @@ export const CLIPS = {
     duration: 121.15,
     voices: 2,
     volume: '/clips/doodlebob.volume.json',
+    bg: '/clips/doodlebob.bg.m4a', // the background music with the voices taken out
     parts: [
       { id: 'd1', name: 'Ain’t He a Doll', start: 0, end: 21.5, color: '#7ee081', lines: [
         { v: 1, start: 1.36, end: 5.24, text: 'Aww, look at him. Ain’t he a doll? All he needs is a tie.' },
@@ -322,6 +329,7 @@ export const CLIPS = {
     duration: 115.8,
     voices: 2,
     volume: '/clips/maniac.volume.json',
+    bg: '/clips/maniac.bg.m4a', // the background music with the voices taken out
     parts: [
       { id: 'n1', name: 'Have You Seen This Man?', start: 0, end: 12.8, color: '#4dd2ff', lines: [
         { v: 2, start: 1.06, end: 1.82, text: 'Afternoon, son.' },

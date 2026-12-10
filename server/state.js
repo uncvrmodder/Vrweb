@@ -3,7 +3,10 @@ import { schema, t } from '@colyseus/schema';
 export const Player = schema({
   name: t.string().default('Player'),
   color: t.string().default('#ffffff'),
-  look: t.uint8().default(0), // which hat / avatar style
+  look: t.uint8().default(0), // which hat (see shared/looks.js; 8 = no hat)
+  eyes: t.uint8().default(0), // eye style
+  body: t.uint8().default(0), // body shape
+  extra: t.uint8().default(0), // accessory
   submitted: t.boolean().default(false), // has kept a take for every role this round
   booth: t.string().default(''), // role key being recorded right now ('' = not recording)
   vote: t.string().default(''), // clip id this player voted for in the lobby ('' = no vote yet)
@@ -37,6 +40,7 @@ export const DubState = schema({
   hostId: t.string().default(''),
   maxPlayers: t.uint8().default(8), // how many people are coming (host picks 2–8)
   clipId: t.string().default(''),
+  mapId: t.string().default('studio'), // which map everyone plays in (host picks)
   round: t.uint16().default(0),
   premiereStart: t.float64().default(0), // server epoch ms of clip time 0 in the premiere
   players: t.map(Player),

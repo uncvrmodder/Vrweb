@@ -4,6 +4,7 @@
 // body. Duct tape seals the mouth shut whenever it's not their turn to talk.
 import * as THREE from 'three';
 import { textSprite } from './panel.js';
+import { NO_HAT } from '../../shared/looks.js';
 
 const tmp = new THREE.Vector3();
 
@@ -26,6 +27,14 @@ const G = {
   pupil: new THREE.SphereGeometry(0.045, 10, 8),
   tape: new THREE.BoxGeometry(0.3, 0.07, 0.012),
   ring: new THREE.TorusGeometry(0.38, 0.02, 6, 28),
+  eyelid: new THREE.SphereGeometry(0.106, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2),
+  lens: new THREE.BoxGeometry(0.15, 0.09, 0.02),
+  bridge: new THREE.BoxGeometry(0.08, 0.02, 0.02),
+  tuft: new THREE.SphereGeometry(0.04, 10, 8),
+  bow: new THREE.ConeGeometry(0.045, 0.08, 4),
+  knot: new THREE.SphereGeometry(0.022, 8, 6),
+  blush: new THREE.CircleGeometry(0.045, 14),
+  halo: new THREE.TorusGeometry(0.16, 0.022, 8, 24),
 };
 const M = {
   white: new THREE.MeshBasicMaterial({ color: '#ffffff' }), // unlit = crisp cartoon eyes
@@ -35,10 +44,15 @@ const M = {
   tape: new THREE.MeshLambertMaterial({ color: '#b9b6ad', emissive: '#2a2a28' }),
   dark: new THREE.MeshLambertMaterial({ color: '#1b1726' }),
   gold: new THREE.MeshLambertMaterial({ color: '#ffcc33', emissive: '#332200' }),
+  brown: new THREE.MeshLambertMaterial({ color: '#4a2c1a' }),
+  red: new THREE.MeshLambertMaterial({ color: '#e0203c', emissive: '#2a0008' }),
+  blush: new THREE.MeshBasicMaterial({ color: '#ff8fb1', transparent: true, opacity: 0.75 }),
 };
 const MOUTH_Y = -0.14; // where the head meets the body
 const BODY_BOTTOM = -0.61; // centre of the rounded bottom
 const MOUTH_OPEN = 0.6; // radians the head tips back at full volume
+// width/height scale of the whole bean per body shape (Classic, Tall, Round)
+const BODY_SCALE = [[1, 1], [0.84, 1.14], [1.22, 0.88]];
 const tint = (hex, k) => new THREE.Color(hex).multiplyScalar(k);
 
 // ---- hats (all original, built from primitives) ---------------------------
@@ -46,6 +60,7 @@ function makeHat(look, color) {
   const g = new THREE.Group();
   const accent = new THREE.MeshLambertMaterial({ color: tint(color, 0.55) });
   const mesh = (geo, mat, x = 0, y = 0, z = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); g.add(m); return m; };
+  if (look >= NO_HAT) return g; // no hat
   switch (look % 8) {
     case 0: { // ball cap, brim forward
       mesh(new THREE.SphereGeometry(0.27, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), accent, 0, -0.04, 0);
@@ -97,49 +112,95 @@ export class Avatar {
     this.id = id;
     this.listener = listener;
     this.group = new THREE.Group();
+    // `bean` is positioned at the player's head each frame; its children are
+    // laid out so the eyes sit at head height. The look (body, face, hat,
+    // extras) lives in `vis` and can be rebuilt when the player changes it.
+    this.bean = new THREE.Group();
+    this.group.add(this.bean);
+
+    this.ring = new THREE.Mesh(G.ring, new THREE.MeshBasicMaterial({ color: player.color, transparent: true, opacity: 0 }));
+    this.ring.rotation.x = Math.PI / 2;
+    this.group.add(this.ring);
+
+    this.label = null;
+    this.labelKey = '';
+    this.lookKey = '';
+    this.target = { x: player.x, y: player.y, z: player.z, yaw: player.yaw, pitch: player.pitch };
+    this.cur = { ...this.target };
+    this.voice = null;
+    this.analyser = null;
+    this.level = 0;
+    this.taped = false;
+    this.fakeTalk = false; // animate the mouth without live audio (premiere)
+    this.t = Math.random() * 10;
+    this.applyLook(player);
+  }
+
+  /** (Re)build the character from the player's look: colour, hat, eyes, body, extra. */
+  applyLook(player) {
+    const key = `${player.color}|${player.look}|${player.eyes || 0}|${player.body || 0}|${player.extra || 0}`;
+    if (key === this.lookKey) return;
+    this.lookKey = key;
+    // throw away the old look
+    if (this.vis) {
+      this.bean.remove(this.vis);
+      for (const m of [...this.legs, ...this.hands]) this.group.remove(m);
+      this.ownMats.forEach((m) => m.dispose());
+    }
     const skin = new THREE.MeshLambertMaterial({ color: player.color });
     const skinDark = new THREE.MeshLambertMaterial({ color: tint(player.color, 0.75) });
-
-    // `bean` is positioned at the player's head each frame; children are
-    // laid out so the eyes sit at head height. The mouth line (where the head
-    // meets the body) is at y = MOUTH_Y.
-    this.bean = new THREE.Group();
+    this.ownMats = [skin, skinDark];
+    this.ring.material.color.set(player.color);
     const add = (parent, geo, mat, x = 0, y = 0, z = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); parent.add(m); return m; };
 
-    // lower body
-    add(this.bean, G.bodyCyl, skin, 0, (MOUTH_Y + BODY_BOTTOM) / 2, 0);
-    add(this.bean, G.bodyBottom, skin, 0, BODY_BOTTOM, 0);
-    const floor = add(this.bean, G.mouthDisc, M.mouth, 0, MOUTH_Y - 0.005, 0);
-    floor.rotation.x = -Math.PI / 2;
-    const tongue = add(this.bean, G.tongue, M.tongue, 0, MOUTH_Y - 0.01, -0.07);
-    tongue.scale.set(1, 0.3, 1.15);
-    for (const sx of [-1, 1]) add(this.bean, G.hinge, M.dark, sx * 0.1, MOUTH_Y, 0.3).rotation.z = Math.PI / 2;
+    const vis = new THREE.Group();
+    this.vis = vis;
+    this.bean.add(vis);
+    const shape = BODY_SCALE[player.body || 0] || BODY_SCALE[0];
+    vis.scale.set(shape[0], shape[1], shape[0]);
+
+    // lower body; the mouth line (where the head meets the body) is at MOUTH_Y
+    add(vis, G.bodyCyl, skin, 0, (MOUTH_Y + BODY_BOTTOM) / 2, 0);
+    add(vis, G.bodyBottom, skin, 0, BODY_BOTTOM, 0);
+    add(vis, G.mouthDisc, M.mouth, 0, MOUTH_Y - 0.005, 0).rotation.x = -Math.PI / 2;
+    add(vis, G.tongue, M.tongue, 0, MOUTH_Y - 0.01, -0.07).scale.set(1, 0.3, 1.15);
+    for (const sx of [-1, 1]) add(vis, G.hinge, M.dark, sx * 0.1, MOUTH_Y, 0.3).rotation.z = Math.PI / 2;
 
     // head: hinged at the back edge of the mouth line, tips up to talk
     this.head = new THREE.Group();
     this.head.position.set(0, MOUTH_Y, 0.3);
-    this.bean.add(this.head);
+    vis.add(this.head);
     const lid = new THREE.Group(); // back in bean coordinates inside the hinge
     lid.position.set(0, -MOUTH_Y, -0.3);
     this.head.add(lid);
     add(lid, G.headCyl, skin, 0, MOUTH_Y + 0.075, 0);
     add(lid, G.headTop, skin, 0, MOUTH_Y + 0.15, 0);
-    const roof = add(lid, G.mouthDisc, M.mouth, 0, MOUTH_Y + 0.005, 0);
-    roof.rotation.x = Math.PI / 2;
+    add(lid, G.mouthDisc, M.mouth, 0, MOUTH_Y + 0.005, 0).rotation.x = Math.PI / 2;
     for (const sx of [-1, 1]) add(lid, G.tooth, M.white, sx * 0.03, MOUTH_Y - 0.015, -0.27);
 
+    // eyes
     this.face = new THREE.Group();
     lid.add(this.face);
     this.pupils = [];
-    for (const s of [-1, 1]) {
+    const eyes = player.eyes || 0;
+    [-1, 1].forEach((s, i) => {
+      const size = eyes === 1 ? 1.3 : eyes === 3 ? (i ? 0.8 : 1.3) : 1;
       const eye = new THREE.Mesh(G.eye, M.white);
-      eye.position.set(s * 0.11, 0.06, -0.24);
+      eye.scale.setScalar(size);
+      eye.position.set(s * (0.11 + (size - 1) * 0.05), 0.06 + (size - 1) * 0.04, -0.24);
       const pupil = new THREE.Mesh(G.pupil, M.black);
       pupil.position.set(0, 0, -0.075);
+      pupil.userData.baseY = eyes === 2 ? -0.03 : 0;
       eye.add(pupil);
+      if (eyes === 2) {
+        // sleepy: a skin-coloured lid over the top half
+        const eyelid = new THREE.Mesh(G.eyelid, skin);
+        eyelid.rotation.x = -0.35;
+        eye.add(eyelid);
+      }
       this.face.add(eye);
       this.pupils.push(pupil);
-    }
+    });
 
     // two strips of tape in an X across the closed mouth
     this.tape = new THREE.Group();
@@ -149,44 +210,67 @@ export class Avatar {
       this.tape.add(strip);
     }
     this.tape.position.set(0, MOUTH_Y, -0.305);
-    this.tape.visible = false;
-    this.bean.add(this.tape);
+    this.tape.visible = this.taped;
+    vis.add(this.tape);
 
     this.hat = makeHat(player.look, player.color);
     this.hat.position.y = 0.27;
     lid.add(this.hat);
 
+    // accessory
+    switch (player.extra || 0) {
+      case 1: { // shades
+        for (const s of [-1, 1]) add(lid, G.lens, M.black, s * 0.11, 0.07, -0.345);
+        add(lid, G.bridge, M.black, 0, 0.08, -0.35);
+        break;
+      }
+      case 2: { // mustache
+        for (const s of [-1, 1]) {
+          const m = add(lid, G.tuft, M.brown, s * 0.055, MOUTH_Y + 0.04, -0.285);
+          m.scale.set(1.6, 0.5, 0.6);
+          m.rotation.z = s * 0.35;
+        }
+        break;
+      }
+      case 3: { // bow tie, on the body just under the mouth
+        for (const s of [-1, 1]) {
+          const wing = add(vis, G.bow, M.red, s * 0.06, MOUTH_Y - 0.1, -0.3);
+          wing.rotation.z = s * Math.PI / 2;
+        }
+        add(vis, G.knot, M.red, 0, MOUTH_Y - 0.1, -0.31);
+        break;
+      }
+      case 4: { // blush
+        for (const s of [-1, 1]) {
+          const c = add(lid, G.blush, M.blush, s * 0.19, -0.03, -0.235);
+          c.rotation.y = s * -0.65;
+        }
+        break;
+      }
+      case 5: { // halo
+        const halo = add(lid, G.halo, M.gold, 0, player.look === NO_HAT ? 0.45 : 0.72, 0);
+        halo.rotation.x = Math.PI / 2;
+        this.hat.userData.halo = halo;
+        break;
+      }
+      default:
+    }
+
     this.arms = [-1, 1].map((s) => {
       const a = new THREE.Mesh(G.arm, skinDark);
       a.position.set(s * 0.34, -0.42, 0);
       a.rotation.z = s * 0.35;
-      this.bean.add(a);
+      vis.add(a);
       return a;
     });
-    this.group.add(this.bean);
-
     this.legs = [-1, 1].map(() => { const l = new THREE.Mesh(G.leg, skinDark); this.group.add(l); return l; });
     this.hands = [0, 1].map(() => { const h = new THREE.Mesh(G.hand, skin); h.visible = false; this.group.add(h); return h; });
-
-    this.ring = new THREE.Mesh(G.ring, new THREE.MeshBasicMaterial({ color: player.color, transparent: true, opacity: 0 }));
-    this.ring.rotation.x = Math.PI / 2;
-    this.group.add(this.ring);
-
-    this.label = null;
-    this.labelKey = '';
-    this.target = { x: player.x, y: player.y, z: player.z, yaw: player.yaw, pitch: player.pitch };
-    this.cur = { ...this.target };
-    this.voice = null;
-    this.analyser = null;
-    this.level = 0;
-    this.taped = false;
-    this.fakeTalk = false; // animate the mouth without live audio (premiere)
-    this.t = Math.random() * 10;
   }
 
   update(player, badge) {
     Object.assign(this.target, { x: player.x, y: player.y, z: player.z, yaw: player.yaw, pitch: player.pitch });
-    const key = `${player.name}|${badge || ''}`;
+    this.applyLook(player);
+    const key = `${player.name}|${badge || ''}|${player.color}`;
     if (key !== this.labelKey) {
       this.labelKey = key;
       if (this.label) { this.group.remove(this.label); this.label.material.map.dispose(); }
@@ -230,7 +314,7 @@ export class Avatar {
     // googly pupils wobble
     this.pupils.forEach((p, i) => {
       p.position.x = Math.sin(this.t * 7 + i * 2) * 0.012;
-      p.position.y = Math.cos(this.t * 5 + i) * 0.012 + c.pitch * 0.03;
+      p.position.y = (p.userData.baseY || 0) + Math.cos(this.t * 5 + i) * 0.012 + c.pitch * 0.03;
     });
 
     // VR hands replace the hanging arms

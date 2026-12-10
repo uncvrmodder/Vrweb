@@ -58,6 +58,7 @@ export class AudioEngine {
     if (when >= now) src.start(when);
     else if (now - when < buffer.duration) src.start(now, now - when);
     else return null;
+    src.gainNode = g; // lets callers fade this sound in and out while it plays
     this.playing.add(src);
     src.onended = () => this.playing.delete(src);
     return src;

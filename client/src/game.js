@@ -4,7 +4,8 @@
 import * as THREE from 'three';
 import { VRButton } from 'three/examples/jsm/webxr/VRButton.js';
 import { CLIPS, getClip, partAt, roleKeys, voiceLabel, LEAD_SECONDS } from '../../shared/clip.js';
-import { buildStudio, SEATS, CONSOLES, SCREEN } from './studio.js';
+import { buildStudio, SEATS, CONSOLES, SCREEN, DRESSING, MAPS, DEFAULT_MAP } from './studio.js';
+import { cleanLook, randomLook } from '../../shared/looks.js';
 import { BigScreen, voteBoard, titleCard, sidePanels, bigBadge, drawCaptionStrip, miniWave } from './screen.js';
 import { Panel, textSprite } from './panel.js';
 import { Avatar, Reactions } from './avatar.js';
@@ -12,7 +13,7 @@ import { Controls } from './controls.js';
 import { VoiceMesh } from './voice.js';
 import { ServerClock, fetchConfig, serverUrl } from './net.js';
 import { gateAndEncode } from './audio.js';
-import { drawConsole, REACTIONS } from './consoleUi.js';
+import { drawConsole, drawDressing, REACTIONS } from './consoleUi.js';
 import { takeEnvelope, scoreTake, verdict, encodeEnv, decodeEnv } from './score.js';
 
 const SEND_HZ = 20;
@@ -21,7 +22,14 @@ const LINE_PAD = 0.12; // seconds of the original kept either side of your lines
 function isMyLine(part, voice, t) {
   return part.lines.some((l) => l.v === voice && t >= l.start - LINE_PAD && t <= l.end + LINE_PAD);
 }
+/** The voices (1, 2) talking at clip time t in this part. */
+function voicesAt(part, t) {
+  const v = new Set();
+  if (part) for (const l of part.lines) if (t >= l.start - LINE_PAD && t <= l.end + LINE_PAD) v.add(l.v);
+  return v;
+}
 const GUIDE_VOLUME = 0.45; // the original's volume while you record along with it
+const FADE = 0.15; // how far the original's volume moves per frame (a quick crossfade)
 
 export class Game {
   constructor({ room, audio, hud }) {
@@ -175,7 +183,15 @@ export class Game {
       this.scene.add(stand);
       return p;
     });
-    this.controls.setTargets(this.consoles.map((p) => p.mesh));
+    // dressing room: the customization screen and a preview of you on the turntable
+    const dp = DRESSING.panel;
+    this.dressing = new Panel({ width: dp.w, height: dp.h, draw: (ctx, P) => drawDressing(ctx, P, this) });
+    this.dressing.onClick = (id) => this.handleClick(id);
+    this.dressing.mesh.position.set(dp.x, dp.y, dp.z);
+    this.dressing.mesh.rotation.y = dp.ry;
+    this.scene.add(this.dressing.mesh);
+    this.mannequin = null; // built once we know our own look
+    this.controls.setTargets([...this.consoles.map((p) => p.mesh), this.dressing.mesh]);
     this.reactions = new Reactions(this.scene);
 
     // Your own tape status, floating at the bottom of your view.
@@ -267,14 +283,18 @@ export class Game {
     this.controls.update(dt);
     this.syncAvatars(dt);
     this.updateBooth();
+    this.updatePremiere();
     this.updateScreen();
     this.studio.tick(t);
     this.reactions.tick(dt);
     this.sendPose(t);
 
     const key = this.computeUiKey();
-    if (key !== this.uiKey) { this.uiKey = key; this.consoles.forEach((p) => { p.dirty = true; }); }
+    if (key !== this.uiKey) { this.uiKey = key; this.consoles.forEach((p) => { p.dirty = true; }); this.dressing.dirty = true; }
     this.consoles.forEach((p) => p.update());
+    this.dressing.update();
+    this.updateMannequin(dt, t);
+    this.updateMap();
 
     this.hud.update(this);
     this.renderer.render(this.scene, this.camera);
@@ -299,8 +319,8 @@ export class Game {
 
   computeUiKey() {
     const s = this.state;
-    let k = `${s.phase}|${s.hostId}|${s.clipId}|${s.recordings.size}|${this.voiceMuted}|${this.controls.gorilla}|${s.maxPlayers}|${this.booth.role}|${this.booth.mode}|${this.booth.error}|${this.booth.take?.score}`;
-    s.players.forEach((p, id) => { k += `|${id}:${p.name}:${p.submitted}:${p.vr}:${p.booth}:${p.vote}`; });
+    let k = `${s.phase}|${s.hostId}|${s.clipId}|${s.recordings.size}|${this.voiceMuted}|${this.controls.gorilla}|${s.mapId}|${s.maxPlayers}|${this.booth.role}|${this.booth.mode}|${this.booth.error}|${this.booth.take?.score}`;
+    s.players.forEach((p, id) => { k += `|${id}:${p.name}:${p.submitted}:${p.vr}:${p.booth}:${p.vote}:${p.color}:${p.look}:${p.eyes}:${p.body}:${p.extra}`; });
     s.cast.forEach((id, role) => { k += `|${role}=${id}`; });
     s.recordings.forEach((r, role) => { k += `|${role}:${r.score}`; });
     if (this.local) k += `|${Math.ceil(this.localTime() - this.local.part.start)}`;
@@ -361,6 +381,8 @@ export class Game {
         this.volumeFor = this.clip.id;
         fetch(this.clip.volume).then((r) => r.json()).then((v) => { this.volume = v; }).catch(() => {});
       }
+      this.musicFor(this.clip); // start loading the background music early
+
     }
     const key = s.phase === 'premiere' && s.premiereStart ? `${s.round}:${s.premiereStart}` : null;
     if (key !== (this.premiere?.key || null)) {
@@ -407,6 +429,7 @@ export class Game {
     if (!role || this.state.phase !== 'record') return;
     this.stopLocal();
     await this.audio.resume();
+    const music = mode === 'playback' ? null : await this.musicFor(this.clip);
     const lead = mode === 'record' ? 3.2 : 0.4;
     const clipStart = this.audio.ctx.currentTime + lead;
     this.booth.role = role.key;
@@ -422,9 +445,10 @@ export class Game {
     if (mode === 'playback' && this.booth.take) {
       this.audio.schedule(this.booth.take.buffer, clipStart + (this.booth.take.offset - role.part.start), 1.3);
     }
-    // The original sound starts silent: updateBooth turns it up only during your own lines.
+    // Both start silent: updateBooth fades the original and the music in and out.
     this.screen.setSound(mode !== 'playback', 0);
-    this.local = { clipStart, part: role.part, role, mode, base: mode === 'record' ? GUIDE_VOLUME : 1 };
+    const musicSrc = music ? this.audio.schedule(music, clipStart - role.part.start, 0) : null;
+    this.local = { clipStart, part: role.part, role, mode, base: mode === 'record' ? GUIDE_VOLUME : 1, music: musicSrc?.gainNode || null };
     this.booth.mode = mode === 'record' ? 'countdown' : mode === 'preview' ? 'playing' : 'playback';
     this.booth.error = '';
   }
@@ -442,13 +466,14 @@ export class Game {
     const { part, mode } = this.local;
     if (this.booth.mode === 'countdown' && t >= part.start) this.booth.mode = 'recording';
     if (mode !== 'playback') {
-      // You only hear your own lines from the original: the other voice (and the
-      // gaps between lines) are cut, so you hear just your part and the other
-      // person's voice never leaks into your take.
+      // Your own lines: the original plays as your guide.
+      // The other person's lines: their voice is cut and only the background music plays.
+      // Nobody talking: the original plays (full volume when just watching).
+      const { base } = this.local;
+      const talking = voicesAt(part, t);
       const mine = isMyLine(part, this.local.role.voice, t);
-      const target = mine ? this.local.base : 0;
-      const v = this.screen.video;
-      v.volume = target > v.volume ? Math.min(target, v.volume + 0.15) : Math.max(target, v.volume - 0.15);
+      const other = !mine && talking.size > 0;
+      this.mix(other ? 0 : base, other ? base : 0, this.local.music);
     }
     if (t > part.end + 0.4) {
       if (mode === 'record') this.finishTake();
@@ -503,8 +528,12 @@ export class Game {
     this.stopLocal();
     await this.audio.resume();
     const clipStart = this.audio.ctx.currentTime + (startMs - this.clock.now()) / 1000;
-    this.premiere = { key, clipStart };
+    this.premiere = { key, clipStart, music: null };
     this.goToSeat();
+    this.screen.setSound(true, 0);
+    this.musicFor(this.clip).then((buf) => {
+      if (buf && this.premiere?.key === key) this.premiere.music = this.audio.schedule(buf, clipStart, 0)?.gainNode || null;
+    });
     const recs = [];
     this.state.recordings.forEach((r) => recs.push({ url: r.url, offset: r.offset }));
     await Promise.all(recs.map(async (r) => {
@@ -516,6 +545,107 @@ export class Game {
         console.warn('Could not load a recording', e);
       }
     }));
+  }
+
+  /**
+   * Premiere sound: when nobody is talking the original plays at full volume.
+   * During a line, the original's voices are swapped for the background music
+   * so the cast's takes play over it, unless nobody recorded that line, in
+   * which case the original keeps playing.
+   */
+  updatePremiere() {
+    if (!this.premiere || !this.clip) return;
+    const ct = this.clipTime();
+    if (ct < 0 || ct > this.clip.duration) { this.mix(0, 0, this.premiere.music); return; }
+    const part = partAt(this.clip, ct);
+    const talking = voicesAt(part, ct);
+    const dubbed = talking.size > 0 && [...talking].every((v) => this.state.recordings.has(`${part.id}:${v}`));
+    this.mix(dubbed ? 0 : 1, dubbed ? 1 : 0, this.premiere.music);
+  }
+
+  /** Fade the original's sound toward `orig` and the background music toward `music` (0..1). */
+  mix(orig, music, musicGain) {
+    const v = this.screen.video;
+    v.volume = orig > v.volume ? Math.min(orig, v.volume + FADE) : Math.max(orig, v.volume - FADE);
+    if (musicGain && musicGain.target !== music) {
+      musicGain.target = music;
+      musicGain.gain.setTargetAtTime(music, this.audio.ctx.currentTime, 0.04);
+    }
+  }
+
+  /** The clip's background music (voices removed), decoded once and cached. */
+  musicFor(clip) {
+    if (!clip?.bg) return Promise.resolve(null);
+    this.music ||= new Map();
+    if (!this.music.has(clip.id)) {
+      this.music.set(clip.id, fetch(clip.bg)
+        .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(r.statusText))))
+        .then((b) => this.audio.decode(b))
+        .catch((e) => { console.warn('No background music for', clip.id, e); return null; }));
+    }
+    return this.music.get(clip.id);
+  }
+
+  // ---- character customization ----------------------------------------------
+  /** My current look (from the server's copy of me). */
+  myLook() {
+    const p = this.me;
+    return p ? { color: p.color, look: p.look, eyes: p.eyes, body: p.body, extra: p.extra } : null;
+  }
+
+  /** A dressing-room button: 'color:#hex', 'look:3', 'eyes:1', 'body:2', 'extra:4' or 'random'. */
+  customize(arg) {
+    const cur = this.myLook();
+    if (!cur) return;
+    let next;
+    if (arg === 'random') next = randomLook();
+    else {
+      const i = arg.indexOf(':');
+      const field = arg.slice(0, i), value = arg.slice(i + 1);
+      next = { ...cur, [field]: field === 'color' ? value : Number(value) };
+    }
+    next = cleanLook(next);
+    if (!next.color) next.color = cur.color;
+    localStorage.setItem('dnl-look', JSON.stringify(next));
+    this.room.send('customize', next);
+  }
+
+  /** Send the look saved from last time, once, after joining. */
+  restoreLook() {
+    if (this.lookRestored || !this.me) return;
+    this.lookRestored = true;
+    try {
+      const saved = JSON.parse(localStorage.getItem('dnl-look') || 'null');
+      if (saved) this.room.send('customize', cleanLook(saved));
+    } catch { /* ignore a broken save */ }
+  }
+
+  /** The preview of you, spinning on the dressing-room turntable. */
+  updateMannequin(dt, t) {
+    this.restoreLook();
+    const look = this.myLook();
+    if (!look) return;
+    const m = DRESSING.mannequin;
+    const fake = { ...look, name: 'You', gorilla: false, hands: false, x: m.x, y: 1.62, z: m.z, yaw: t * 0.6, pitch: 0 };
+    if (!this.mannequin) {
+      this.mannequin = new Avatar('preview', fake, this.listener);
+      this.scene.add(this.mannequin.group);
+    }
+    this.mannequin.update(fake, '');
+    this.mannequin.fakeTalk = t % 5 < 1.4; // says something now and then, so you see the mouth
+    this.mannequin.tick(dt);
+    if (this.studio.turntable) this.studio.turntable.rotation.y = t * 0.6;
+  }
+
+  // ---- maps ----------------------------------------------------------------------
+  /** Rebuild the world when the host picks another map. */
+  updateMap() {
+    const id = this.state.mapId || DEFAULT_MAP;
+    if (id === this.studio.mapId) return;
+    this.studio.dispose();
+    this.studio = buildStudio(this.scene, id);
+    const map = MAPS.find((m) => m.id === id);
+    if (map) this.hud.toast(`${map.emoji} Map: ${map.name}`, 3500);
   }
 
   /** Gorilla Tag movement on/off (remembered for next time). */
@@ -539,6 +669,8 @@ export class Game {
     switch (cmd) {
       case 'mute': this.voiceMuted = !this.voiceMuted; return;
       case 'gorilla': return this.setGorilla(!this.controls.gorilla);
+      case 'cust': return this.customize(arg);
+      case 'map': return this.room.send('chooseMap', { mapId: arg });
       case 'size': return this.room.send('setSize', { size: this.state.maxPlayers + (arg === '+' ? 1 : -1) });
       case 'vote': return this.room.send('vote', { clipId: arg });
       case 'lockVote': return this.room.send('lockVote');
@@ -610,8 +742,7 @@ export class Game {
       const ct = this.clipTime();
       sc.layout(true);
       sc.showVideo(true);
-      sc.setSound(false);
-      sc.follow(ct, 0, clip.duration);
+      sc.follow(ct, 0, clip.duration); // its sound is mixed in updatePremiere
       const cur = partAt(clip, ct);
       const next = clip.parts.find((p) => p.start > Math.max(0, ct));
       const names = (part) => (part ? [1, 2].map((v) => [`🎤 ${this.voiceName(part, v)}`, color(s.cast.get(`${part.id}:${v}`)), 30]) : []);

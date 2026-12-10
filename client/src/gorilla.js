@@ -4,6 +4,7 @@
 // way. Let go mid-swing and you fly with the speed you had, then gravity pulls
 // you back down.
 import * as THREE from 'three';
+import { solidAt, groundAt } from './studio.js';
 
 const GRAVITY = 9.8; // m/s²
 const HAND_RADIUS = 0.1; // controller centre to the "skin" of the hand (generous, so the floor is easy to catch)
@@ -18,23 +19,10 @@ const FLOOR_FRACTION = 0.47;
 const MIN_DROP = 0.5, MAX_DROP = 0.95;
 const DEFAULT_HEAD = 1.6; // until we've seen the player stand
 
-// Solid things in the studio (see studio.js): floor, ceiling, walls, stage.
-const WALL_X = 12, WALL_BACK = -10, WALL_FRONT = 10, CEILING = 8;
-const STAGE = { minX: -8, maxX: 8, minZ: -9.0, maxZ: -4.8, top: 0.5 };
+const MAX_BODY_Y = 6; // the body never rises above this (rooms are 4–8 m tall)
 
-/** Is point p (a hand) touching or inside something solid? */
-export function touching(p, r = HAND_RADIUS) {
-  if (p.y < r) return true; // floor
-  if (p.y > CEILING - r) return true;
-  if (p.x < -WALL_X + r || p.x > WALL_X - r || p.z < WALL_BACK + r || p.z > WALL_FRONT - r) return true;
-  return p.x > STAGE.minX - r && p.x < STAGE.maxX + r && p.z > STAGE.minZ - r && p.z < STAGE.maxZ + r && p.y < STAGE.top + r;
-}
-
-/** Height of the ground under the body at (x, z); y is the body's current height. */
-export function groundAt(x, z, y) {
-  const onStage = x > STAGE.minX && x < STAGE.maxX && z > STAGE.minZ && z < STAGE.maxZ;
-  return onStage && y > STAGE.top * 0.5 ? STAGE.top : 0;
-}
+/** Is point p (a hand) touching or inside something solid? (walls, floor, stage, the dressing room) */
+export function touching(p, r = HAND_RADIUS) { return solidAt(p, r); }
 
 export class GorillaMover {
   constructor() {
@@ -109,6 +97,6 @@ export class GorillaMover {
         this.velocity.z *= k;
       }
     }
-    if (rig.position.y > CEILING - 2) { rig.position.y = CEILING - 2; this.velocity.y = Math.min(0, this.velocity.y); }
+    if (rig.position.y > MAX_BODY_Y) { rig.position.y = MAX_BODY_Y; this.velocity.y = Math.min(0, this.velocity.y); }
   }
 }

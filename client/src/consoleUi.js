@@ -3,6 +3,8 @@
 import { roundRect } from './panel.js';
 import { roleKeys, voiceLabel } from '../../shared/clip.js';
 import { verdict } from './score.js';
+import { LOOK_COLORS, HATS, EYES, BODIES, EXTRAS } from '../../shared/looks.js';
+import { MAPS } from './studio.js';
 
 export const REACTIONS = ['😂', '👏', '😮', '🔥'];
 
@@ -156,13 +158,24 @@ export function drawConsole(ctx, P, g) {
       });
     });
     ctx.textBaseline = 'alphabetic';
+    // pick the map before recording starts
+    const mapId = g.state.mapId || 'studio';
+    ctx.fillStyle = '#fff'; ctx.font = 'bold 20px system-ui, sans-serif'; ctx.textAlign = 'left';
+    ctx.fillText(isHost ? '🗺 Pick the map:' : '🗺 Map (host picks):', 800, 326);
+    MAPS.forEach((m, i) => {
+      const on = m.id === mapId;
+      P.button(`map:${m.id}`, 800, 338 + i * 50, 200, 44, `${m.emoji} ${m.name}`, {
+        color: on ? '#ffd23f' : '#2b2546', text: on ? '#141024' : '#fff', font: 'bold 19px system-ui, sans-serif',
+        selected: on, disabled: !isHost && !on, dimmed: 0.6,
+      });
+    });
     if (isHost) {
-      P.button('startShow', 800, 168, 200, 200, '🎙 START\nRECORDING', { color: '#ff2a45', text: '#fff', font: 'bold 28px system-ui, sans-serif' });
-      P.button('newRound', 800, 384, 200, 60, '↩ Back to vote', { color: '#444', text: '#fff', font: 'bold 22px system-ui, sans-serif' });
+      P.button('startShow', 800, 168, 200, 136, '🎙 START\nRECORDING', { color: '#ff2a45', text: '#fff', font: 'bold 28px system-ui, sans-serif' });
+      P.button('newRound', 800, 500, 200, 56, '↩ Back to vote', { color: '#444', text: '#fff', font: 'bold 20px system-ui, sans-serif' });
+    } else {
+      ctx.fillStyle = '#bbb'; ctx.font = '18px system-ui, sans-serif';
+      ['Every scene is 2 people.', 'Watch it, then record', 'along with the clip.'].forEach((l, i) => ctx.fillText(l, 800, 190 + i * 24));
     }
-    ctx.fillStyle = '#bbb'; ctx.font = '18px system-ui, sans-serif'; ctx.textAlign = 'left';
-    const hint = ['Every scene is 2 people.', 'Watch it, then record', 'along with the clip.', 'Open roles get', 'handed out.'];
-    hint.forEach((l, i) => ctx.fillText(l, 800, (isHost ? 470 : 190) + i * 22));
     return;
   }
 
@@ -271,4 +284,47 @@ function playerProgress(ctx, g, x, y) {
     ctx.fillStyle = p.color;
     ctx.fillText(`${p.name}: ${done}/${roles.length} takes${p.booth ? '  🔴 recording' : ''}`, x, y + i++ * 36);
   });
+}
+
+
+/** The dressing-room screen: change your colour, hat, eyes, body and extra. */
+export function drawDressing(ctx, P, g) {
+  ctx.fillStyle = '#141024';
+  ctx.fillRect(0, 0, P.W, P.H);
+  ctx.fillStyle = '#ff7ad9';
+  ctx.fillRect(0, 0, P.W, 64);
+  ctx.fillStyle = '#fff';
+  ctx.font = 'bold 32px system-ui, sans-serif';
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'left';
+  ctx.fillText('👕 DRESSING ROOM · make your character', 24, 33);
+  const me = g.me;
+  if (!me) return;
+  const label = (text, y) => {
+    ctx.fillStyle = '#ffd23f'; ctx.font = 'bold 24px system-ui, sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    ctx.fillText(text, 24, y);
+  };
+  const row = (name, y, options, field, current, w) => {
+    label(name, y + 23);
+    options.forEach((o, i) => P.button(`cust:${field}:${i}`, 150 + i * (w + 4), y, w, 46, o, {
+      color: i === current ? '#ffd23f' : '#2b2546', text: i === current ? '#141024' : '#fff',
+      font: `bold ${w < 110 ? 15 : 19}px system-ui, sans-serif`, selected: i === current,
+    }));
+  };
+  // colours
+  label('Colour', 103);
+  LOOK_COLORS.forEach((c, i) => {
+    const on = c === me.color;
+    P.button(`cust:color:${c}`, 150 + i * 54, 80, 48, 46, on ? '✓' : '', { color: c, text: c === '#f5f5f5' || c === '#ffd23f' || c === '#b6ff3b' ? '#141024' : '#fff', font: 'bold 26px system-ui, sans-serif', selected: on });
+  });
+  row('Hat', 140, HATS, 'look', me.look, 92);
+  row('Eyes', 200, EYES, 'eyes', me.eyes, 160);
+  row('Body', 260, BODIES, 'body', me.body, 160);
+  row('Extra', 320, EXTRAS, 'extra', me.extra, 140);
+  P.button('cust:random', 150, 400, 280, 72, '🎲 Surprise me', { color: '#c18cff', text: '#141024', font: 'bold 28px system-ui, sans-serif' });
+  ctx.fillStyle = '#bbb'; ctx.font = '22px system-ui, sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  ctx.fillText('Everyone sees your new look right away.', 460, 420);
+  ctx.fillText('← Preview on the left · saved for next time.', 460, 452);
+  ctx.fillStyle = '#777'; ctx.font = '18px system-ui, sans-serif';
+  ctx.fillText('Head back through the door to rejoin the show.', 150, 520);
 }
