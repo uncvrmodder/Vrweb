@@ -5,11 +5,16 @@ export const LOOK_COLORS = [
   '#ff5d73', '#ff9f43', '#ffd23f', '#7ee081', '#2fbf71', '#5ef0d0', '#4dd2ff', '#3b6cff',
   '#c18cff', '#ff7ad9', '#a0522d', '#f5f5f5', '#8a8a99', '#333344', '#ff2a45', '#b6ff3b',
 ];
-export const HATS = ['Cap', 'Beanie', 'Top hat', 'Party hat', 'Crown', 'Propeller', 'Chef hat', 'Headphones', 'No hat'];
+// (new ones go on the end, so everyone's saved look keeps its number)
+export const HATS = ['Cap', 'Beanie', 'Top hat', 'Party hat', 'Crown', 'Propeller', 'Chef hat', 'Headphones', 'No hat',
+  'Cowboy hat', 'Viking', 'Wizard hat', 'Bunny ears', 'Pirate hat', 'Flowers'];
 export const NO_HAT = 8;
+/** The order the dressing room shows hats in ("No hat" last). */
+export const HAT_ORDER = HATS.map((_, i) => i).filter((i) => i !== NO_HAT).concat(NO_HAT);
 export const EYES = ['Googly', 'Big', 'Sleepy', 'Mixed'];
 export const BODIES = ['Classic', 'Tall', 'Round'];
-export const EXTRAS = ['None', 'Shades', 'Mustache', 'Bow tie', 'Blush', 'Halo', 'Chicken'];
+export const EXTRAS = ['None', 'Shades', 'Mustache', 'Bow tie', 'Blush', 'Halo', 'Chicken',
+  'Clown nose', 'Monocle', 'Scarf', 'Eye patch', 'Star specs'];
 
 const pick = (v, n, fallback = 0) => (Number.isInteger(v) && v >= 0 && v < n ? v : fallback);
 

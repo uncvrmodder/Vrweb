@@ -2,6 +2,7 @@
 // popcorn on top. Shared geometry and materials, so every player's bucket is
 // cheap. makePopcorn() gives a new Group about 20 cm tall.
 import * as THREE from 'three';
+import { floorUnder } from './studio.js';
 
 let shared = null;
 function parts() {
@@ -127,8 +128,9 @@ export class Flyers {
       it.v.y -= 9.8 * dt;
       it.obj.position.addScaledVector(it.v, dt);
       it.obj.rotation.x += it.w.x * dt; it.obj.rotation.y += it.w.y * dt; it.obj.rotation.z += it.w.z * dt;
-      if (it.obj.position.y < it.radius && it.v.y < 0) {
-        it.obj.position.y = it.radius;
+      const ground = floorUnder(it.obj.position.x, it.obj.position.z, it.obj.position.y); // lands on seats, the stage, tables…
+      if (it.obj.position.y < ground + it.radius && it.v.y < 0) {
+        it.obj.position.y = ground + it.radius;
         it.v.y *= -0.35;
         it.v.x *= 0.6; it.v.z *= 0.6;
         it.w.multiplyScalar(0.5);
@@ -136,7 +138,7 @@ export class Flyers {
           // settle: a bucket ends up lying on its side
           it.rest = true;
           it.obj.rotation.set(Math.PI / 2, it.obj.rotation.y, 0);
-          it.obj.position.y = 0.085 * it.obj.scale.y;
+          it.obj.position.y = ground + 0.085 * it.obj.scale.y;
         }
       }
       return true;

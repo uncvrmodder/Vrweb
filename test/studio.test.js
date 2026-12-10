@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { clampToStudio, solidAt, makeDimmer, ROOM, MAPS } from '../client/src/studio.js';
+import { clampToStudio, solidAt, groundAt, makeDimmer, ROOM, MAPS, SEATS } from '../client/src/studio.js';
 
 test('three maps to pick from', () => {
   assert.deepEqual(MAPS.map((m) => m.id), ['studio', 'rooftop', 'beach']);
@@ -17,6 +17,26 @@ test('the dressing room is reached through its door only', () => {
   // the doorway is open, the wall next to it is solid
   assert.equal(solidAt({ x: 0, y: 1.2, z: ROOM.minZ }, 0.1), false);
   assert.equal(solidAt({ x: 2.5, y: 1.2, z: ROOM.minZ }, 0.1), true);
+});
+
+test('you bump into furniture and step up onto low things', () => {
+  // walking into a seat pushes you back out of it
+  const seat = SEATS[0];
+  const [, z] = clampToStudio(seat.x, seat.z + 0.3, 0);
+  assert.ok(z < seat.z + 0.2, `pushed out of the seat (z ${z.toFixed(2)})`);
+  // ...but sitting (no feet height given) isn't blocked
+  assert.deepEqual(clampToStudio(seat.x, seat.z + 0.5), [seat.x, seat.z + 0.5]);
+  // the front of the stage is too high to step onto: it stops you
+  const [, fz] = clampToStudio(0, -4.75, 0);
+  assert.ok(fz > -4.6, `stopped at the stage front (z ${fz.toFixed(2)})`);
+  // the side steps take you up: floor -> step -> stage
+  assert.equal(groundAt(6.5, -4.55, 0), 0.25);
+  assert.equal(groundAt(6.5, -5.2, 0.25), 0.5);
+  assert.equal(groundAt(0, -6, 0), 0, 'no jumping straight up onto the stage');
+  // up on the stage you walk around freely
+  assert.deepEqual(clampToStudio(0, -6, 0.5), [0, -6]);
+  // Gorilla Tag hands can grab a seat back
+  assert.ok(solidAt({ x: seat.x, y: 1.2, z: seat.z + 0.78 }, 0.1));
 });
 
 test('lights out dims lamps and signs, keeps the ON AIR sign, and comes back exactly', () => {
@@ -36,4 +56,15 @@ test('lights out dims lamps and signs, keeps the ON AIR sign, and comes back exa
   dim(1);
   assert.equal(light.intensity, 2);
   assert.equal(lamp.material.color.r, 1);
+});
+
+test('every hat and extra is a valid look, and the menu shows "No hat" last', async () => {
+  const { cleanLook, HATS, EXTRAS, HAT_ORDER, NO_HAT } = await import('../shared/looks.js');
+  const last = cleanLook({ look: HATS.length - 1, extra: EXTRAS.length - 1 });
+  assert.equal(last.look, HATS.length - 1);
+  assert.equal(last.extra, EXTRAS.length - 1);
+  assert.equal(cleanLook({ look: HATS.length, extra: EXTRAS.length }).look, 0, 'out of range falls back');
+  assert.equal(HAT_ORDER.length, HATS.length);
+  assert.equal(HAT_ORDER.at(-1), NO_HAT);
+  assert.ok(HATS.includes('Wizard hat') && EXTRAS.includes('Eye patch') && EXTRAS.includes('Chicken'));
 });

@@ -253,7 +253,17 @@ export class Game {
     this.keyLight = key;
     // the projector up at the back, and its beam of light over everyone's heads in movie mode
     const projector = new THREE.Group();
-    projector.add(new THREE.Mesh(new RoundedBoxGeometry(0.9, 0.55, 0.7, 2, 0.06), new THREE.MeshLambertMaterial({ color: '#24212c' })));
+    const projMat = new THREE.MeshLambertMaterial({ color: '#24212c' });
+    projector.add(new THREE.Mesh(new RoundedBoxGeometry(0.9, 0.55, 0.7, 2, 0.06), projMat));
+    // it sits on a shelf held up by two posts standing on the dressing room's roof
+    const shelf = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.05, 0.95), projMat);
+    shelf.position.set(0, -0.3, 0.1);
+    projector.add(shelf);
+    for (const x of [-0.38, 0.38]) {
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.07, 1.85, 0.07), projMat);
+      post.position.set(x, -1.2, 0.48);
+      projector.add(post);
+    }
     const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.14, 0.12, 20), new THREE.MeshBasicMaterial({ color: '#fffbe8', toneMapped: false }));
     lens.rotation.x = Math.PI / 2;
     lens.position.set(0, 0, -0.4);

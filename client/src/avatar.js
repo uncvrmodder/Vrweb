@@ -3,9 +3,11 @@
 // head tips up and down, opening and closing a big mouth between head and
 // body. Duct tape seals the mouth shut whenever it's not their turn to talk.
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { textSprite } from './panel.js';
 import { NO_HAT } from '../../shared/looks.js';
 import { makePopcorn } from './popcorn.js';
+import { floorUnder } from './studio.js';
 
 const tmp = new THREE.Vector3();
 const tmp2 = new THREE.Vector3();
@@ -130,6 +132,13 @@ const M = {
   shadow: new THREE.MeshBasicMaterial({ color: '#000', transparent: true, depthWrite: false }),
   blush: new THREE.MeshBasicMaterial({ color: '#ff8fb1', transparent: true, opacity: 0.75 }),
   beak: toon('#ffd60a', { emissive: '#3d3000' }),
+  silver: toon('#b9bdc9', { emissive: '#1a1c22' }),
+  ivory: toon('#f3e6c4'),
+  leather: toon('#8a5a32'),
+  pink: toon('#ff8fc0'),
+  wizard: toon('#4b2a8a'),
+  green: toon('#3aa85c'),
+  star: toon('#ff4fd8', { emissive: '#3a0030' }),
   wattle: toon('#e8142c', { emissive: '#300008' }),
 };
 const MOUTH_Y = -0.14; // where the head meets the body
@@ -144,8 +153,8 @@ function makeHat(look, color) {
   const g = new THREE.Group();
   const accent = toon(tint(color, 0.55));
   const mesh = (geo, mat, x = 0, y = 0, z = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); g.add(m); return m; };
-  if (look >= NO_HAT) return g; // no hat
-  switch (look % 8) {
+  if (look === NO_HAT) return g; // no hat
+  switch (look) {
     case 0: { // ball cap, brim forward
       mesh(new THREE.SphereGeometry(0.27, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), accent, 0, -0.04, 0);
       const brim = mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.02, 16, 1, false, Math.PI / 2, Math.PI), accent, 0, -0.03, -0.18);
@@ -184,11 +193,89 @@ function makeHat(look, color) {
       mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.16, 16), M.white, 0, 0.06, 0);
       mesh(new THREE.SphereGeometry(0.24, 14, 10), M.white, 0, 0.22, 0).scale.y = 0.7;
       break;
+    case 9: { // cowboy hat: a wide brim curled up at the sides, a dented crown, a band
+      const brim = mesh(new THREE.CylinderGeometry(0.44, 0.44, 0.025, 28), M.leather, 0, -0.02, 0);
+      brim.scale.z = 0.85;
+      for (const s of [-1, 1]) { const curl = mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.5, 12, 1, true, 0, Math.PI), M.leather, s * 0.41, 0.02, 0); curl.rotation.x = Math.PI / 2; curl.rotation.y = s > 0 ? 0 : Math.PI; curl.scale.set(1, 0.8, 1); }
+      const crown = mesh(new THREE.CylinderGeometry(0.19, 0.22, 0.22, 20), M.leather, 0, 0.1, 0);
+      crown.scale.z = 0.9;
+      mesh(new THREE.SphereGeometry(0.19, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), M.leather, 0, 0.2, 0).scale.set(1, 0.35, 0.85);
+      mesh(new THREE.CylinderGeometry(0.222, 0.222, 0.045, 20, 1, true), M.dark, 0, 0.02, 0).scale.z = 0.9;
+      break;
+    }
+    case 10: { // viking helmet with horns
+      mesh(new THREE.SphereGeometry(0.29, 18, 10, 0, Math.PI * 2, 0, Math.PI / 2), M.silver, 0, -0.07, 0);
+      mesh(new THREE.TorusGeometry(0.29, 0.03, 6, 24), M.gold, 0, -0.06, 0).rotation.x = Math.PI / 2;
+      for (const s of [-1, 1]) {
+        const horn = mesh(new THREE.ConeGeometry(0.07, 0.34, 12), M.ivory, s * 0.33, 0.12, 0);
+        horn.rotation.z = -s * 0.95;
+        const tip = mesh(new THREE.ConeGeometry(0.035, 0.14, 10), M.ivory, s * 0.43, 0.3, 0);
+        tip.rotation.z = -s * 0.2;
+      }
+      break;
+    }
+    case 11: { // wizard hat: a tall cone with a bent tip, a brim and gold stars
+      mesh(new THREE.CylinderGeometry(0.36, 0.36, 0.02, 24), M.wizard, 0, -0.01, 0);
+      mesh(new THREE.ConeGeometry(0.22, 0.42, 20), M.wizard, 0, 0.2, 0);
+      const tip = mesh(new THREE.ConeGeometry(0.085, 0.24, 14), M.wizard, 0.05, 0.45, 0.02);
+      tip.rotation.z = -0.6;
+      const star = new THREE.OctahedronGeometry(0.04);
+      [[0.12, 0.12, -0.13], [-0.1, 0.22, -0.1], [0.02, 0.3, -0.08], [-0.15, 0.06, -0.16]].forEach(([x, y, z]) => mesh(star, M.gold, x, y, z).scale.set(1, 1, 0.4));
+      break;
+    }
+    case 12: { // bunny ears on a headband
+      mesh(new THREE.TorusGeometry(0.29, 0.02, 6, 20, Math.PI), M.white, 0, -0.12, 0).rotation.y = Math.PI / 2;
+      for (const s of [-1, 1]) {
+        const ear = new THREE.Group();
+        ear.add(new THREE.Mesh(new THREE.CapsuleGeometry(0.065, 0.34, 4, 12), M.white));
+        const inner = new THREE.Mesh(new THREE.CapsuleGeometry(0.035, 0.26, 4, 10), M.pink);
+        inner.position.z = -0.045; inner.scale.z = 0.4;
+        ear.add(inner);
+        ear.scale.z = 0.55;
+        ear.position.set(s * 0.12, 0.2, 0);
+        ear.rotation.z = -s * 0.22;
+        if (s > 0) ear.rotation.x = -0.35; // one ear flops forward
+        g.add(ear);
+      }
+      break;
+    }
+    case 13: { // pirate tricorn with a skull badge
+      const hat = mesh(new THREE.CylinderGeometry(0.38, 0.4, 0.13, 3), M.dark, 0, 0.02, 0);
+      hat.rotation.y = Math.PI; // one corner points forward
+      mesh(new THREE.SphereGeometry(0.24, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), M.dark, 0, 0.06, 0).scale.y = 0.75;
+      const trim = mesh(new THREE.CylinderGeometry(0.405, 0.405, 0.025, 3, 1, true), M.gold, 0, 0.09, 0);
+      trim.rotation.y = Math.PI;
+      mesh(new THREE.SphereGeometry(0.045, 10, 8), M.white, 0, 0.08, -0.33);
+      for (const s of [-1, 1]) mesh(new THREE.BoxGeometry(0.11, 0.018, 0.018), M.white, 0, 0.03, -0.335).rotation.z = s * 0.6;
+      break;
+    }
+    case 14: { // a crown of flowers on a green vine
+      mesh(new THREE.TorusGeometry(0.255, 0.022, 6, 28), M.green, 0, -0.03, 0).rotation.x = Math.PI / 2;
+      const petals = new THREE.SphereGeometry(0.05, 8, 6), middle = new THREE.SphereGeometry(0.025, 8, 6);
+      const colors = [M.pink, M.white, M.star, M.gold, M.pink, M.white, M.star, M.gold];
+      colors.forEach((m, i) => {
+        const a = (i / colors.length) * Math.PI * 2;
+        const x = Math.sin(a) * 0.255, z = Math.cos(a) * 0.255;
+        mesh(petals, m, x, -0.01, z).scale.set(1, 0.6, 1);
+        mesh(middle, m === M.gold ? M.white : M.gold, x * 1.04, 0.02, z * 1.04);
+      });
+      break;
+    }
     default: // studio headphones
       mesh(new THREE.TorusGeometry(0.31, 0.025, 6, 20, Math.PI), M.dark, 0, -0.18, 0);
       for (const s of [-1, 1]) mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.07, 14), accent, s * 0.31, -0.2, 0).rotation.z = Math.PI / 2;
   }
   return g;
+}
+
+/** A five-pointed star, for the star specs. */
+function starShape(r) {
+  const s = new THREE.Shape();
+  for (let i = 0; i < 10; i++) {
+    const a = (i / 10) * Math.PI * 2 + Math.PI / 2, rr = i % 2 ? r * 0.45 : r;
+    if (i) s.lineTo(Math.cos(a) * rr, Math.sin(a) * rr); else s.moveTo(Math.cos(a) * rr, Math.sin(a) * rr);
+  }
+  return s;
 }
 
 export class Avatar {
@@ -369,7 +456,14 @@ export class Avatar {
         break;
       }
       case 5: { // halo
-        const halo = add(lid, G.halo, M.gold, 0, player.look === NO_HAT ? 0.45 : 0.72, 0);
+        // float it just above the hat, whatever hat it is
+        let top = 0.35;
+        if (player.look !== NO_HAT) {
+          const copy = this.hat.clone(); // (a loose copy, so its box is in the head's own coordinates)
+          copy.updateMatrixWorld(true);
+          top = new THREE.Box3().setFromObject(copy).max.y;
+        }
+        const halo = add(lid, G.halo, M.gold, 0, Math.max(0.45, top + 0.08), 0);
         halo.rotation.x = Math.PI / 2;
         this.hat.userData.halo = halo;
         break;
@@ -393,6 +487,51 @@ export class Avatar {
           lobe.rotation.z = s * 0.12; // droops in a little V
           outline(lobe, 1.1);
         }
+        break;
+      }
+      case 7: { // clown nose: a shiny red ball between the eyes and the mouth
+        const nose = add(lid, G.knot, M.red, 0, -0.035, -0.33);
+        nose.scale.setScalar(3.4);
+        outline(nose, 1.1);
+        add(nose, G.shine, M.white, 0.007, 0.008, -0.016).scale.setScalar(0.45);
+        break;
+      }
+      case 8: { // monocle on the right eye, with a gold chain
+        const eye = this.eyeMeshes[1], k = eye.userData.size;
+        const ring = add(lid, new THREE.TorusGeometry(0.1 * k, 0.012, 6, 24), M.gold, eye.position.x, eye.position.y, eye.position.z - 0.095 * k);
+        const glass = add(ring, new THREE.CircleGeometry(0.1 * k, 20), new THREE.MeshBasicMaterial({ color: '#cfefff', transparent: true, opacity: 0.25, depthWrite: false }), 0, 0, -0.002);
+        glass.rotation.y = Math.PI;
+        const chain = add(lid, new THREE.CylinderGeometry(0.005, 0.005, 0.22, 4), M.gold, eye.position.x + 0.09 * k, eye.position.y - 0.17 * k, eye.position.z - 0.06);
+        chain.rotation.z = 0.35;
+        break;
+      }
+      case 9: { // a stripy scarf round the neck, one end hanging down the front
+        const knit = toon(tint(player.color, 0.5).lerp(new THREE.Color('#ff5d73'), 0.6));
+        const stripe = toon('#ffffff');
+        this.ownMats.push(knit, stripe);
+        const wrap = add(vis, new THREE.TorusGeometry(0.31, 0.055, 8, 28), knit, 0, MOUTH_Y - 0.07, 0);
+        wrap.rotation.x = Math.PI / 2;
+        const end = add(vis, new RoundedBoxGeometry(0.12, 0.34, 0.05, 2, 0.02), knit, 0.13, MOUTH_Y - 0.25, -0.33);
+        end.rotation.z = 0.12;
+        for (const y of [-0.06, 0.06]) add(end, new THREE.BoxGeometry(0.125, 0.03, 0.055), stripe, 0, y, 0);
+        break;
+      }
+      case 10: { // pirate eye patch on the left eye, its strap going up over the head
+        const eye = this.eyeMeshes[0], k = eye.userData.size;
+        const patch = add(lid, new THREE.SphereGeometry(0.106 * k, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), M.black, eye.position.x, eye.position.y, eye.position.z);
+        patch.rotation.x = -Math.PI / 2; // the dome faces forwards and covers the eye
+        const strap = add(lid, new THREE.TorusGeometry(0.305, 0.014, 6, 36), M.black, 0, 0.11, 0);
+        strap.rotation.set(Math.PI / 2, -0.55, 0);
+        break;
+      }
+      case 11: { // star-shaped sunglasses
+        const lens = new THREE.ExtrudeGeometry(starShape(0.1), { depth: 0.02, bevelEnabled: false });
+        for (const s of [-1, 1]) {
+          const st = add(lid, lens, M.star, s * 0.12, 0.07, -0.34);
+          st.rotation.y = Math.PI; // (extruded towards -z)
+          st.rotation.z = s * 0.15;
+        }
+        add(lid, G.bridge, M.star, 0, 0.09, -0.35);
         break;
       }
       default:
@@ -471,7 +610,9 @@ export class Avatar {
     c.yaw += dy * k;
     c.pitch += (t.pitch - c.pitch) * k;
 
-    const headY = this.noLegs ? Math.max(0.95, c.y) : Math.max(1.0, c.y); // gorillas sit low
+    // what they're standing on: the floor, or the stage, a step, a turntable…
+    const floor = this.seated ? 0 : floorUnder(c.x, c.z, c.y - 0.75);
+    const headY = this.noLegs ? Math.max(floor + 0.95, c.y) : Math.max(floor + 1.0, c.y); // gorillas sit low
     this.bean.position.set(c.x, headY, c.z);
     // sitting, you can only twist so far round in the seat (seats face the screen, yaw 0)
     const yaw = this.seated ? THREE.MathUtils.clamp(Math.atan2(Math.sin(c.yaw), Math.cos(c.yaw)), -1.1, 1.1) : c.yaw;
@@ -479,7 +620,7 @@ export class Avatar {
 
     // legs reach from the bean to the floor
     const hip = headY - 0.9;
-    const legLen = Math.max(0.1, hip);
+    const legLen = Math.max(0.1, hip - floor);
     const s = new THREE.Vector3(Math.cos(c.yaw), 0, -Math.sin(c.yaw));
     this.legs.forEach((l, i) => {
       l.visible = !this.noLegs;
@@ -499,14 +640,14 @@ export class Avatar {
         return;
       }
       l.quaternion.identity();
-      l.position.set(c.x + s.x * side * 0.13, legLen / 2 + 0.04, c.z + s.z * side * 0.13);
+      l.position.set(c.x + s.x * side * 0.13, floor + legLen / 2 + 0.04, c.z + s.z * side * 0.13);
       l.scale.set(1, Math.max(0.1, legLen - 0.04) / 0.45, 1);
-      shoe.position.set(c.x + s.x * side * 0.13, 0, c.z + s.z * side * 0.13);
+      shoe.position.set(c.x + s.x * side * 0.13, floor, c.z + s.z * side * 0.13);
       shoe.rotation.y = c.yaw;
     });
-    this.ring.position.set(c.x, 0.03, c.z);
-    this.shadow.position.set(c.x, 0.014, c.z);
-    this.shadow.scale.setScalar(Math.max(0.6, 1.2 - (headY - 1.6) * 0.3));
+    this.ring.position.set(c.x, floor + 0.03, c.z);
+    this.shadow.position.set(c.x, floor + 0.014, c.z);
+    this.shadow.scale.setScalar(Math.max(0.6, 1.2 - (headY - floor - 1.6) * 0.3));
     if (this.label) this.label.position.set(c.x, headY + 0.72, c.z);
     if (this.hat.userData.spin) this.hat.userData.spin.rotation.y += dt * 12;
 

@@ -2,7 +2,7 @@
 // move, right stick snap-turn, trigger to press screens, A/B/X/Y reactions).
 import * as THREE from 'three';
 import { XRControllerModelFactory } from 'three/examples/jsm/webxr/XRControllerModelFactory.js';
-import { clampToStudio } from './studio.js';
+import { clampToStudio, groundAt, floorUnder } from './studio.js';
 import { GorillaMover } from './gorilla.js';
 
 const SPEED = 2.4; // m/s
@@ -97,7 +97,8 @@ export class Controls {
 
   /** Teleport so the player stands at (x, z) looking toward (lookX, lookZ). */
   placeAt(x, z, lookX = 0, lookZ = -9) {
-    this.rig.position.set(x, this.gorillaActive ? -this.mover.drop : 0, z);
+    const ground = floorUnder(x, z, 1.0); // on the stage, a step… (not on top of a tall prop)
+    this.rig.position.set(x, ground + (this.gorillaActive ? -this.mover.drop : 0), z);
     this.mover.reset();
     this.yaw = Math.atan2(-(lookX - x), -(lookZ - z));
     this.pitch = 0;
@@ -231,8 +232,6 @@ export class Controls {
         if (i >= 0 && c.visible !== false) local[i] = c.position.clone();
       }
       this.mover.step(dt, this.rig, local, this.camera.position.y);
-    } else if (!xr && this.rig.position.y !== 0) {
-      this.rig.position.y = 0;
     }
 
     if (move.lengthSq() > 0) {
@@ -242,11 +241,21 @@ export class Controls {
       this.rig.position.x += (fx * move.y + rx * move.x) * SPEED * dt;
       this.rig.position.z += (fz * move.y + rz * move.x) * SPEED * dt;
     }
-    // keep the head inside the studio
+    // keep the head inside the studio, and the body out of furniture and props
+    // (not while seated: you're in a chair)
     const head = this.headPosition();
-    const [hx, hz] = clampToStudio(head.x, head.z);
+    const walking = !this.seated && !(xr && this.gorilla);
+    const feet = this.seated ? null : this.rig.position.y + (this.gorillaActive ? this.mover.drop : 0);
+    const [hx, hz] = clampToStudio(head.x, head.z, feet);
     this.rig.position.x += hx - head.x;
     this.rig.position.z += hz - head.z;
+    if (walking) {
+      // feet follow the ground: step straight up onto low things, drop down off them
+      const y = this.rig.position.y;
+      const g = groundAt(hx, hz, y);
+      this.fall = g >= y ? 0 : Math.min(8, (this.fall || 0) + 9.8 * dt);
+      this.rig.position.y = g >= y ? g : Math.max(g, y - this.fall * dt);
+    }
 
     // hover feedback
     for (const t of this.targets) t.userData.panel.setHover(null);

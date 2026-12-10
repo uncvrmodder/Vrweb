@@ -3,7 +3,7 @@
 import { roundRect, fitText } from './panel.js';
 import { roleKeys, voiceLabel } from '../../shared/clip.js';
 import { verdict } from './score.js';
-import { LOOK_COLORS, HATS, EYES, BODIES, EXTRAS } from '../../shared/looks.js';
+import { LOOK_COLORS, HATS, HAT_ORDER, EYES, BODIES, EXTRAS } from '../../shared/looks.js';
 import { MAPS } from './studio.js';
 
 export const REACTIONS = ['😂', '👏', '😮', '🔥'];
@@ -319,29 +319,32 @@ export function drawDressing(ctx, P, g) {
     ctx.fillStyle = '#ffd23f'; ctx.font = '800 24px Nunito, system-ui, sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
     ctx.fillText(text, 24, y);
   };
-  const row = (name, y, options, field, current, w) => {
-    label(name, y + 23);
-    options.forEach((o, i) => P.button(`cust:${field}:${i}`, 150 + i * (w + 4), y, w, 46, o, {
+  // a row (or two) of choices; `order` lists which option goes where
+  const H = 42;
+  const row = (name, y, options, field, current, perRow, order = options.map((_, i) => i)) => {
+    label(name, y + H / 2);
+    const w = Math.floor((1012 - 150) / perRow) - 4;
+    order.forEach((i, k) => P.button(`cust:${field}:${i}`, 150 + (k % perRow) * (w + 4), y + Math.floor(k / perRow) * (H + 6), w, H, options[i], {
       color: i === current ? '#ffd23f' : '#2b2546', text: i === current ? '#141024' : '#fff',
-      font: `800 ${w < 110 ? 15 : 19}px Nunito, system-ui, sans-serif`, selected: i === current,
+      font: '800 19px Nunito, system-ui, sans-serif', selected: i === current,
     }));
   };
   // colours
-  label('Colour', 103);
+  label('Colour', 99);
   LOOK_COLORS.forEach((c, i) => {
     const on = c === me.color;
-    P.button(`cust:color:${c}`, 150 + i * 54, 80, 48, 46, on ? '✓' : '', { color: c, text: c === '#f5f5f5' || c === '#ffd23f' || c === '#b6ff3b' ? '#141024' : '#fff', font: '800 26px Nunito, system-ui, sans-serif', selected: on });
+    P.button(`cust:color:${c}`, 150 + i * 54, 78, 48, 42, on ? '✓' : '', { color: c, text: c === '#f5f5f5' || c === '#ffd23f' || c === '#b6ff3b' ? '#141024' : '#fff', font: '800 26px Nunito, system-ui, sans-serif', selected: on });
   });
-  row('Hat', 140, HATS, 'look', me.look, 92);
-  row('Eyes', 200, EYES, 'eyes', me.eyes, 160);
-  row('Body', 260, BODIES, 'body', me.body, 160);
-  row('Extra', 320, EXTRAS, 'extra', me.extra, Math.min(140, Math.floor((1010 - 150) / EXTRAS.length) - 4));
-  P.button('cust:random', 150, 400, 280, 72, '🎲 Surprise me', { color: '#c18cff', text: '#141024', font: '800 28px Nunito, system-ui, sans-serif' });
+  row('Hat', 130, HATS, 'look', me.look, Math.ceil(HATS.length / 2), HAT_ORDER);
+  row('Eyes', 232, EYES, 'eyes', me.eyes, 6);
+  row('Body', 282, BODIES, 'body', me.body, 6);
+  row('Extra', 334, EXTRAS, 'extra', me.extra, Math.ceil(EXTRAS.length / 2));
+  P.button('cust:random', 150, 444, 280, 64, '🎲 Surprise me', { color: '#c18cff', text: '#141024', font: '800 28px Nunito, system-ui, sans-serif' });
   ctx.fillStyle = '#bbb'; ctx.font = '600 22px Nunito, system-ui, sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-  ctx.fillText('Everyone sees your new look right away.', 460, 420);
-  ctx.fillText('← Preview on the left · saved for next time.', 460, 452);
+  ctx.fillText('Everyone sees your new look right away.', 460, 462);
+  ctx.fillText('← Preview on the left · saved for next time.', 460, 492);
   ctx.fillStyle = '#777'; ctx.font = '600 18px Nunito, system-ui, sans-serif';
-  ctx.fillText('Head back through the door to rejoin the show.', 150, 520);
+  ctx.fillText('Head back through the door to rejoin the show.', 150, 546);
 }
 
 /** The hidden button on the back of a console. */

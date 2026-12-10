@@ -36,7 +36,6 @@ export const DRESSING = {
 };
 
 const MAIN = { minX: -12, maxX: 12, minZ: -10, maxZ: 10, height: 8 };
-const STAGE = { minX: -8, maxX: 8, minZ: -9.0, maxZ: -4.8, top: 0.5 };
 
 // Where a head may go: the main floor, the doorway, and the dressing room.
 const WALKABLE = [
@@ -45,8 +44,83 @@ const WALKABLE = [
   { minX: ROOM.minX + 0.4, maxX: ROOM.maxX - 0.4, minZ: 10.4, maxZ: ROOM.maxZ - 0.4 },
 ];
 
-/** Keep a head position (x, z) inside the walkable area; returns [x, z]. */
-export function clampToStudio(x, z) {
+// ---- what you bump into ----------------------------------------------------------
+// Every map registers its furniture and props as simple solid shapes: boxes
+// (which can be turned) and upright cylinders. Bodies are pushed out of them,
+// you can step up onto anything low (the stage steps, the stage, a turntable),
+// Gorilla Tag hands can grab them, and avatars' legs stand on them.
+export const STEP = 0.3; // you can step up onto anything this much higher than your feet
+const BODY_R = 0.22; // a body's radius, for bumping into things
+const BODY_H = 1.7; // and its height above the feet
+let SOLIDS = [];
+/** The current map's solid things (for tests and debugging). */
+export function solids() { return SOLIDS; }
+/** Start a new map: just the things every map has (each map then adds its own). */
+function resetSolids() {
+  SOLIDS = [];
+  solid(0, -6.9, 16, 4.2, 0.5); // the stage
+  for (const s of [-1, 1]) {
+    solid(s * 6.5, -4.55, 1.4, 0.5, 0.25); // its steps
+    solidIn(s * 5.05, -8.3, -s * 0.2, 0, 0, 0.95, 0.75, 3.85, 0.5); // speaker stacks
+  }
+  for (const st of SEATS) {
+    solid(st.x, st.z + 0.47, 0.84, 0.6, 0.7); // seat and armrests
+    solid(st.x, st.z + 0.78, 0.7, 0.16, 1.32); // back
+  }
+  // the producer consoles (built in game.js): the pole and the tilted screen
+  for (const c of CONSOLES) {
+    solidIn(c.x, c.z, c.ry, 0, 0, 0.3, 0.3, 1.1);
+    solidIn(c.x, c.z, c.ry, 0, -0.05, 2.16, 0.42, 2.2, 0.9);
+  }
+}
+/** A solid box w × d centred on (x, z), from `bottom` up to `top`, turned ry around y. */
+function solid(x, z, w, d, top, ry = 0, bottom = 0) {
+  SOLIDS.push({ x, z, hw: w / 2, hd: d / 2, c: Math.cos(ry), s: Math.sin(ry), y0: bottom, y1: top });
+}
+/** A solid upright cylinder of radius r at (x, z). */
+function solidRound(x, z, r, top, bottom = 0) { SOLIDS.push({ x, z, r, y0: bottom, y1: top }); }
+/** A solid box given in the coordinates of a group standing at (gx, gz) turned gry. */
+function solidIn(gx, gz, gry, lx, lz, w, d, top, bottom = 0) {
+  const c = Math.cos(gry), s = Math.sin(gry);
+  solid(gx + lx * c + lz * s, gz - lx * s + lz * c, w, d, top, gry, bottom);
+}
+/**
+ * How far (x, z) is from solid b's outline, and the way out: [distance, outX, outZ].
+ * Inside, the distance is negative and the way out is towards the nearest side.
+ */
+function sideOf(b, x, z) {
+  const dx = x - b.x, dz = z - b.z;
+  if (b.r != null) {
+    const d = Math.hypot(dx, dz) || 1e-6;
+    return [d - b.r, dx / d, dz / d];
+  }
+  const lx = dx * b.c - dz * b.s, lz = dx * b.s + dz * b.c; // into the box's own axes
+  const qx = Math.max(-b.hw, Math.min(b.hw, lx)), qz = Math.max(-b.hd, Math.min(b.hd, lz));
+  let d, ox, oz;
+  if (qx === lx && qz === lz) { // inside: out through the nearest side
+    const px = b.hw - Math.abs(lx), pz = b.hd - Math.abs(lz);
+    if (px < pz) { d = -px; ox = Math.sign(lx) || 1; oz = 0; } else { d = -pz; ox = 0; oz = Math.sign(lz) || 1; }
+  } else {
+    d = Math.hypot(lx - qx, lz - qz);
+    ox = (lx - qx) / d; oz = (lz - qz) / d;
+  }
+  return [d, ox * b.c + oz * b.s, -ox * b.s + oz * b.c]; // back to world axes
+}
+
+resetSolids();
+
+/** The highest solid top at (x, z) that's no higher than maxY (0 = the floor). */
+export function floorUnder(x, z, maxY, margin = 0.08) {
+  let g = 0;
+  for (const b of SOLIDS) if (b.y1 > g && b.y1 <= maxY && sideOf(b, x, z)[0] <= margin) g = b.y1;
+  return g;
+}
+
+/** Height of the ground under the body at (x, z); y is the body's current (feet) height. */
+export function groundAt(x, z, y) { return floorUnder(x, z, y + STEP); }
+
+/** Keep a point inside the walkable rectangles; returns [x, z]. */
+function clampWalk(x, z) {
   let best = null, bestD = Infinity;
   for (const b of WALKABLE) {
     const cx = Math.min(b.maxX, Math.max(b.minX, x)), cz = Math.min(b.maxZ, Math.max(b.minZ, z));
@@ -57,11 +131,33 @@ export function clampToStudio(x, z) {
   return best;
 }
 
+/**
+ * Keep a head position (x, z) inside the walkable area; returns [x, z]. With
+ * `feet` (the body's feet height) it also pushes the body out of furniture
+ * and props it would bump into (not ones low enough to step onto).
+ */
+export function clampToStudio(x, z, feet) {
+  let [cx, cz] = clampWalk(x, z);
+  if (feet == null) return [cx, cz];
+  for (let k = 0; k < 4; k++) {
+    let moved = false;
+    for (const b of SOLIDS) {
+      if (b.y1 <= feet + STEP || b.y0 >= feet + BODY_H) continue;
+      const [d, ox, oz] = sideOf(b, cx, cz);
+      if (d >= BODY_R) continue;
+      cx += ox * (BODY_R - d + 0.001); cz += oz * (BODY_R - d + 0.001);
+      moved = true;
+    }
+    [cx, cz] = clampWalk(cx, cz);
+    if (!moved) break;
+  }
+  return [cx, cz];
+}
+
 /** Is a point (a hand of radius r) touching something solid? Used by Gorilla Tag movement. */
 export function solidAt(p, r = 0.1) {
   if (p.y < r) return true; // floor
-  // stage
-  if (p.x > STAGE.minX - r && p.x < STAGE.maxX + r && p.z > STAGE.minZ - r && p.z < STAGE.maxZ + r && p.y < STAGE.top + r) return true;
+  for (const b of SOLIDS) if (p.y > b.y0 - r && p.y < b.y1 + r && sideOf(b, p.x, p.z)[0] < r) return true;
   if (p.z < MAIN.maxZ - r) {
     // main room
     return p.y > MAIN.height - r || p.x < MAIN.minX + r || p.x > MAIN.maxX - r || p.z < MAIN.minZ + r;
@@ -72,12 +168,6 @@ export function solidAt(p, r = 0.1) {
   }
   // dressing room
   return p.y > ROOM.height - r || p.x < ROOM.minX + r || p.x > ROOM.maxX - r || p.z > ROOM.maxZ - r;
-}
-
-/** Height of the ground under the body at (x, z); y is the body's current (feet) height. */
-export function groundAt(x, z, y) {
-  const onStage = x > STAGE.minX && x < STAGE.maxX && z > STAGE.minZ && z < STAGE.maxZ;
-  return onStage && y > STAGE.top * 0.5 ? STAGE.top : 0;
 }
 
 // ---- building blocks ---------------------------------------------------------
@@ -203,6 +293,19 @@ function instanced(parent, geometry, material, items) {
   });
   parent.add(mesh);
   return mesh;
+}
+
+/** A cable you can see: thin cylinders between each pair of points [a, b, a, b, …]. */
+function cable(parent, pairs, color, r = 0.014) {
+  const items = [], dir = new THREE.Vector3(), q = new THREE.Quaternion(), e = new THREE.Euler();
+  for (let i = 0; i < pairs.length; i += 2) {
+    const a = pairs[i], b = pairs[i + 1];
+    dir.subVectors(b, a);
+    q.setFromUnitVectors(UP, dir.clone().normalize());
+    e.setFromQuaternion(q);
+    items.push({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, z: (a.z + b.z) / 2, rx: e.x, ry: e.y, rz: e.z, sx: 1, sy: dir.length(), sz: 1 });
+  }
+  return instanced(parent, new THREE.CylinderGeometry(r, r, 1, 5, 1, true), mat(color), items);
 }
 
 function signTexture(text, color, bg = '#1a0508') {
@@ -381,9 +484,20 @@ function buildShared(root, theme) {
     box(root, 1.2, 0.02, 0.02, neon(theme.accent), s * 6.5, 0.255, -4.31);
   }
   blob(root, 0, -4.4, 17, 1.4, 0.4);
-  // two follow-spots high in the front corners, crossing on the stage
+  // two follow-spots high in the front corners, crossing on the stage, each on
+  // a tall stand with a tripod foot
+  const stand = mat('#2a2a32');
   for (const s of [-1, 1]) {
     const lamp = [s * 9.5, 7.2, -1.5], target = [-s * 2.2, 0.5, -6.6];
+    cyl(root, 0.05, 0.06, lamp[1] - 0.05, stand, lamp[0], (lamp[1] - 0.05) / 2, lamp[2], 10);
+    for (let i = 0; i < 3; i++) {
+      const a = (i / 3) * Math.PI * 2 + 0.5;
+      const leg = box(root, 0.05, 0.75, 0.05, stand, lamp[0] + Math.cos(a) * 0.26, 0.33, lamp[2] + Math.sin(a) * 0.26);
+      leg.rotation.set(-Math.sin(a) * 0.75, 0, Math.cos(a) * 0.75);
+    }
+    box(root, 0.06, 0.06, 0.5, stand, lamp[0], lamp[1] - 0.05, lamp[2]); // yoke the can hangs in
+    blob(root, lamp[0], lamp[2], 1.0, 1.0, 0.4);
+    solidRound(lamp[0], lamp[2], 0.3, lamp[1]);
     const can = cyl(root, 0.2, 0.28, 0.5, mat('#1d1d22'), lamp[0], lamp[1] + 0.12, lamp[2], 12);
     can.rotation.z = s * 0.9;
     halo(root, lamp[0], lamp[1], lamp[2], 1.1, theme.spot || '#fff2d6', 0.75);
@@ -425,7 +539,9 @@ function buildShared(root, theme) {
   instanced(root, arm, seatDark, items((x, z) => [{ x: x - 0.38, y: 0.66, z }, { x: x + 0.38, y: 0.66, z }]).flat());
   instanced(root, new THREE.BoxGeometry(0.05, 0.62, 0.05), seatDark, items((x, z) => [{ x: x - 0.38, y: 0.31, z }, { x: x + 0.38, y: 0.31, z }]).flat());
   instanced(root, base, seatDark, items((x, z) => ({ x, y: 0.2, z })));
-  SEATS.forEach((s) => blob(root, s.x, s.z + 0.45, 1.2, 1.1, 0.5));
+  SEATS.forEach((s) => {
+    blob(root, s.x, s.z + 0.45, 1.2, 1.1, 0.5);
+  });
 }
 
 /** The dressing room: walls, floor, door, sign, vanity mirror, turntable and props. */
@@ -480,12 +596,14 @@ function buildDressingRoom(root, theme) {
   halo(root, p.x, p.y + p.h / 2 + 0.1, p.z - 0.15, 3.2, '#fff0c0', 0.12);
   rbox(root, p.w + 0.2, 0.08, 0.55, mat(theme.vanityTable || '#7a4a2e'), p.x, 0.8, p.z - 0.3, 0, 0.03);
   for (const s of [-1, 1]) box(root, 0.06, 0.76, 0.06, mat('#3a2a20'), p.x + s * (p.w / 2 - 0.05), 0.38, p.z - 0.5);
+  solid(p.x, p.z - 0.3, p.w + 0.2, 0.6, 0.84);
   [['#ff7ad9', -0.9], ['#7ad7ff', -0.7], ['#ffd23f', 0.85]].forEach(([c, dx]) => cyl(root, 0.05, 0.06, 0.18, mat(c), p.x + dx, 0.93, p.z - 0.25, 10));
   pool(root, p.x, 0.01, p.z - 0.9, 3.4, '#fff0c0', 0.16);
   // stool in front of it
   cyl(root, 0.26, 0.26, 0.1, mat(theme.seat), p.x, 0.55, p.z - 1.05, 20);
   cyl(root, 0.04, 0.04, 0.5, mat('#888888'), p.x, 0.25, p.z - 1.05, 8);
   blob(root, p.x, p.z - 1.05, 0.8, 0.8, 0.4);
+  solidRound(p.x, p.z - 1.05, 0.26, 0.6);
 
   // turntable for your preview: a rug, a lit platform and a ring light above
   const m = DRESSING.mannequin;
@@ -498,6 +616,7 @@ function buildDressingRoom(root, theme) {
   for (let i = 0; i < 8; i++) box(turntable, 0.12, 0.012, 0.03, mat('#ffffff'), Math.cos((i / 8) * Math.PI * 2) * 0.62, 0.125, Math.sin((i / 8) * Math.PI * 2) * 0.62, -(i / 8) * Math.PI * 2);
   turntable.position.set(m.x, 0, m.z);
   root.add(turntable);
+  solidRound(m.x, m.z, 0.82, 0.12); // low enough to step up onto
   const ring = new THREE.Mesh(new THREE.TorusGeometry(0.55, 0.035, 8, 40), neon('#ffffff'));
   ring.rotation.x = Math.PI / 2; ring.position.set(m.x, height - 0.35, m.z);
   root.add(ring);
@@ -512,7 +631,14 @@ function buildDressingRoom(root, theme) {
   const shirt = new RoundedBoxGeometry(0.5, 0.7, 0.08, 2, 0.04);
   instanced(root, shirt, mat('#ffffff'), ['#ff5d73', '#4dd2ff', '#ffd23f', '#7ee081', '#c18cff', '#ff9f43', '#5ef0d0'].map((c, i) => ({ x: -3.42, y: 1.33, z: 11.25 + i * 0.32, ry: Math.PI / 2 + rnd(-0.15, 0.15), color: c })));
   blob(root, -3.4, 12.2, 1.0, 2.8, 0.35);
+  solid(-3.45, 12.2, 0.55, 2.6, 1.8);
+  // hat shelf on two brackets
   rbox(root, 0.36, 0.05, 1.8, mat(theme.vanityTable || '#7a4a2e'), -3.8, 2.35, 14.6, 0, 0.02);
+  for (const z of [13.9, 15.3]) {
+    box(root, 0.3, 0.04, 0.04, mat('#3a2a20'), -3.83, 2.3, z);
+    const brace = box(root, 0.04, 0.36, 0.04, mat('#3a2a20'), -3.84, 2.17, z);
+    brace.rotation.z = -0.7;
+  }
   ['#ff5d73', '#4dd2ff', '#ffd23f'].forEach((c, i) => {
     const hat = new THREE.Mesh(new THREE.ConeGeometry(0.15, 0.34, 14), mat(c));
     hat.position.set(-3.8, 2.55, 14.0 + i * 0.6);
@@ -543,6 +669,7 @@ function buildDressingRoom(root, theme) {
     root.add(leaf);
   }
   blob(root, 3.4, 15.4, 0.8, 0.8, 0.4);
+  solidRound(3.4, 15.4, 0.26, 1.1);
   cyl(root, 0.35, 0.35, 0.04, neon('#fff6e0'), 0, height - 0.03, 12.2, 24);
   pool(root, 0, 0.01, 12.2, 4.5, '#fff6e0', 0.14);
   return { turntable };
@@ -617,7 +744,9 @@ function buildStudioMap(scene, root) {
   desk.position.set(5.6, 0.5, -6.6);
   desk.rotation.y = -0.35;
   root.add(desk);
+  solidIn(5.6, -6.6, -0.35, 0, 0, 2.7, 1.15, 1.55, 0.5);
   rbox(root, 0.62, 0.55, 0.62, mat('#3a2a5c'), 6.1, 0.78, -7.7, 0, 0.12);
+  solid(6.1, -7.75, 0.62, 0.72, 1.55, 0, 0.5);
   rbox(root, 0.62, 0.7, 0.12, mat('#3a2a5c'), 6.1, 1.2, -8.0, 0, 0.05);
   blob(root, 5.6, -6.6, 3.2, 1.6, 0.45, 0.505);
   const couch = new THREE.Group();
@@ -630,6 +759,8 @@ function buildStudioMap(scene, root) {
   couch.position.set(-5.6, 0.5, -6.8);
   couch.rotation.y = 0.35;
   root.add(couch);
+  solidIn(-5.6, -6.8, 0.35, 0, 0.05, 2.8, 0.85, 1.16, 0.5); // seat
+  solidIn(-5.6, -6.8, 0.35, 0, -0.36, 2.8, 0.3, 1.7, 0.5); // back
   blob(root, -5.6, -6.8, 3.4, 1.6, 0.45, 0.505);
   for (const [x, z] of [[-7.6, -7.6], [7.6, -5.6], [-11, 9], [11, 9]]) {
     const y0 = z < -4.8 && Math.abs(x) < 8 ? 0.5 : 0;
@@ -642,6 +773,7 @@ function buildStudioMap(scene, root) {
       root.add(leaf);
     }
     blob(root, x, z, 1, 1, 0.45, y0 + 0.012);
+    solidRound(x, z, 0.32, y0 + 1.4, y0);
   }
   const mic = new THREE.Group();
   cyl(mic, 0.22, 0.25, 0.04, mat('#222222'), 0, 0.02, 0, 16);
@@ -649,6 +781,7 @@ function buildStudioMap(scene, root) {
   cyl(mic, 0.05, 0.035, 0.18, mat('#333333'), 0, 1.48, 0.04, 10).rotation.x = 0.4;
   mic.position.set(-2.2, 0.5, -5.6);
   root.add(mic);
+  solidRound(-2.2, -5.6, 0.2, 2.1, 0.5);
 
   // TV cameras on tripods aimed at the stage
   for (const s of [-1, 1]) {
@@ -667,6 +800,7 @@ function buildStudioMap(scene, root) {
     cam.rotation.y = s * 0.45;
     root.add(cam);
     blob(root, s * 7.6, -0.6, 1.2, 1.2, 0.45);
+    solidRound(s * 7.6, -0.6, 0.38, 1.8);
   }
 
   // lighting truss: triangular, with cans throwing coloured beams on the stage
@@ -676,6 +810,11 @@ function buildStudioMap(scene, root) {
     const rungs = [];
     for (let x = -len / 2; x <= len / 2; x += 0.5) rungs.push({ x, y: y + 0.15, z: z - 0.1, rx: 0.6 }, { x, y: y + 0.15, z: z + 0.1, rx: -0.6 });
     instanced(root, new THREE.BoxGeometry(0.025, 0.36, 0.025), trussM, rungs);
+    // chain hoists hold it up from the ceiling
+    for (const x of [-len / 2 + 0.3, 0, len / 2 - 0.3]) {
+      box(root, 0.025, 8 - (y + 0.3), 0.025, trussM, x, (8 + y + 0.3) / 2, z);
+      box(root, 0.12, 0.16, 0.1, mat('#2a2a30'), x, 7.9, z);
+    }
   };
   truss(-3.5, 7.0, 17);
   truss(4.5, 7.0, 13);
@@ -683,6 +822,7 @@ function buildStudioMap(scene, root) {
   [-6.5, -4, -1.4, 1.4, 4, 6.5].forEach((x, i) => {
     const can = cyl(root, 0.17, 0.24, 0.42, mat('#1d1d22'), x, 6.72, -3.5, 12);
     can.rotation.x = -0.5;
+    box(root, 0.04, 0.2, 0.04, trussM, x, 6.9, -3.5); // clamp to the truss
     const target = [x * 0.6, 0.5, -6.9];
     halo(root, x, 6.6, -3.6, 0.8, beamColors[i], 0.7);
     beam(root, [x, 6.6, -3.6], target, 0.16, 1.1, beamColors[i], 0.11);
@@ -690,6 +830,7 @@ function buildStudioMap(scene, root) {
   });
   [-4.5, -1.5, 1.5, 4.5].forEach((x) => {
     cyl(root, 0.15, 0.2, 0.35, mat('#1d1d22'), x, 6.75, 4.5, 12);
+    box(root, 0.04, 0.12, 0.04, trussM, x, 6.96, 4.5);
     halo(root, x, 6.6, 4.5, 0.6, '#ffe6b0', 0.6);
     pool(root, x, 0.015, 2.2, 3.2, '#ffe6b0', 0.1);
   });
@@ -735,7 +876,7 @@ function buildRooftopMap(scene, root) {
     const top = r < 34 ? rnd(-14, -2) : rnd(-4, 22);
     const h = top + 40;
     buckets[i % 3].push({ x, y: top - h / 2, z, ry: -a, sx: w, sy: h, sz: d });
-    if (top > 8 && beacons.length < 10) beacons.push([x, top + 0.6, z]);
+    if (top > 8 && beacons.length < 10) beacons.push([x, top + 0.45, z]); // (the lamp sits right on the roof)
   }
   buckets.forEach((b, i) => instanced(root, unit, windowMats[i], b));
   const beaconMat = neon('#ff3030');
@@ -801,8 +942,12 @@ function buildRooftopMap(scene, root) {
     }
   }
   const bulbs = instanced(root, bulbGeo, neon('#ffffff'), bulbItems);
-  root.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(wirePts), new THREE.LineBasicMaterial({ color: '#111111' })));
-  for (const s of [-1, 1]) for (let row = 0; row < 4; row++) box(root, 0.08, 5.3, 0.08, mat('#3a3a40'), s * 11.2, 2.65, -3 + row * 3);
+  cable(root, wirePts, '#55525e');
+  for (const s of [-1, 1]) for (let row = 0; row < 4; row++) {
+    box(root, 0.1, 5.3, 0.1, mat('#3a3a40'), s * 11, 2.65, -3 + row * 3);
+    rbox(root, 0.4, 0.12, 0.4, mat('#3a3a40'), s * 11, 0.06, -3 + row * 3, 0, 0.03); // weighted foot
+    solidRound(s * 11, -3 + row * 3, 0.12, 5.3);
+  }
   [-6, 0, 6].forEach((x) => pool(root, x, 0.02, 1.5, 6, '#ffcf8a', 0.07));
 
   // water tower with bands and a ladder
@@ -819,12 +964,17 @@ function buildRooftopMap(scene, root) {
   for (let y = 0.3; y < 5.2; y += 0.35) box(tower, 0.04, 0.03, 0.36, mat('#555555'), 1.45, y, 0);
   tower.position.set(-9, 0, 6.5);
   root.add(tower);
+  for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) solidRound(-9 + x, 6.5 + z, 0.12, 3.2);
+  for (const z of [-1, 1]) solid(-9, 6.5 + z, 2.1, 0.1, 2.25, 0, 0.95); // cross-braces
+  solid(-7.55, 6.5, 0.1, 0.45, 5.2); // ladder
+  solidRound(-9, 6.5, 1.42, 6.5, 3.2); // tank (you can climb onto it)
   blob(root, -9, 6.5, 3.5, 3.5, 0.5);
   // AC units with grilles and spinning fans, vent pipes
   const grille = canvasTexture(128, 128, (ctx) => { ctx.fillStyle = '#a4a4b0'; ctx.fillRect(0, 0, 128, 128); ctx.fillStyle = '#6a6a76'; for (let y = 8; y < 120; y += 8) ctx.fillRect(8, y, 112, 3); shade(ctx, 128, 128, 0.3, 0); });
   const fans = [];
   for (const [x, z] of [[9, 6.5], [9, 3.5], [-9.5, -6]]) {
     rbox(root, 1.6, 1.1, 1.2, mat('#a4a4b0'), x, 0.55, z, 0, 0.05);
+    solid(x, z, 1.6, 1.2, 1.15);
     plane(root, 1.4, 0.9, texMat(grille), x - Math.sign(x) * 0.805, 0.55, z, 0, -Math.sign(x) * Math.PI / 2);
     const ring = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.04, 6, 24), mat('#555560'));
     ring.rotation.x = Math.PI / 2; ring.position.set(x, 1.12, z);
@@ -838,6 +988,7 @@ function buildRooftopMap(scene, root) {
   }
   for (const [x, z, h] of [[10.5, -6, 1.6], [10.9, -6.6, 1.2], [-10.8, 1.5, 1.4]]) {
     cyl(root, 0.15, 0.15, h, mat('#8a8a94'), x, h / 2, z, 12);
+    solidRound(x, z, 0.2, h + 0.2);
     cyl(root, 0.25, 0.2, 0.2, mat('#6a6a74'), x, h + 0.1, z, 12);
   }
   // picnic table + planters near the consoles
@@ -848,9 +999,11 @@ function buildRooftopMap(scene, root) {
   table.position.set(8.4, 0, -0.4);
   table.rotation.y = 0.3;
   root.add(table);
+  solidIn(8.4, -0.4, 0.3, 0, 0, 2, 1.6, 0.79);
   blob(root, 8.4, -0.4, 2.6, 2, 0.45);
   for (const [x, z] of [[-11, -8.6], [11, -8.6], [-6, 9.2], [6, 9.2]]) {
     rbox(root, 1.2, 0.6, 0.6, mat('#3a3a42'), x, 0.3, z, 0, 0.05);
+    solid(x, z, 1.2, 0.6, 1.0);
     for (let i = 0; i < 5; i++) { const bush = new THREE.Mesh(new THREE.SphereGeometry(0.28, 8, 6), mat(i % 2 ? '#2f7a45' : '#3a9a55')); bush.position.set(x - 0.4 + i * 0.2, 0.75 + (i % 2) * 0.08, z); root.add(bush); }
     blob(root, x, z, 1.6, 1, 0.45);
   }
@@ -1003,6 +1156,8 @@ function buildBeachMap(scene, root) {
     palm.add(crown);
     palm.position.set(x, 0, z);
     root.add(palm);
+    solidRound(x, z, 0.24, h);
+    solidRound(x + top.x * 0.5, z, 0.2, h, h * 0.4); // it leans
     palms.push(crown);
     blob(root, x + top.x, z, 3.6, 3.6, 0.3);
   }
@@ -1010,6 +1165,7 @@ function buildBeachMap(scene, root) {
   const flames = [];
   for (const [x, z] of [[-6, -3.5], [6, -3.5], [-6, 5], [6, 5]]) {
     cyl(root, 0.05, 0.06, 1.8, mat('#5a3a26'), x, 0.9, z, 8);
+    solidRound(x, z, 0.14, 2.3);
     cyl(root, 0.14, 0.09, 0.3, mat('#3a2616'), x, 1.85, z, 10);
     const flame = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.45, 10), neon('#ffb347'));
     flame.position.set(x, 2.22, z);
@@ -1027,13 +1183,19 @@ function buildBeachMap(scene, root) {
   root.add(fire);
   const fireGlow = halo(root, 8.6, 0.7, 2.2, 3.4, '#ff8a3a', 0.6);
   const firePool = pool(root, 8.6, 0.02, 2.2, 6, '#ff8a3a', 0.3);
-  for (let i = 0; i < 3; i++) rbox(root, 1.6, 0.3, 0.35, mat('#6a4a30'), 8.6 + Math.cos(i * 2.1 + 0.4) * 1.6, 0.18, 2.2 + Math.sin(i * 2.1 + 0.4) * 1.6, -(i * 2.1 + 0.4) + Math.PI / 2, 0.12);
+  solidRound(8.6, 2.2, 0.75, 0.9); // the fire pit
+  for (let i = 0; i < 3; i++) {
+    const lx = 8.6 + Math.cos(i * 2.1 + 0.4) * 1.6, lz = 2.2 + Math.sin(i * 2.1 + 0.4) * 1.6, ry = -(i * 2.1 + 0.4) + Math.PI / 2;
+    rbox(root, 1.6, 0.3, 0.35, mat('#6a4a30'), lx, 0.18, lz, ry, 0.12);
+    solid(lx, lz, 1.6, 0.35, 0.33, ry); // log benches
+  }
   // a beach umbrella with two loungers, surfboards stuck in the sand
   const umbTex = canvasTexture(256, 32, (ctx) => { for (let i = 0; i < 8; i++) { ctx.fillStyle = i % 2 ? '#ffffff' : '#ff6f61'; ctx.fillRect(i * 32, 0, 32, 32); } });
   const umb = new THREE.Mesh(new THREE.ConeGeometry(1.5, 0.6, 16, 1, true), new THREE.MeshLambertMaterial({ map: umbTex, side: THREE.DoubleSide }));
   umb.position.set(-8.8, 2.5, 3.2);
   root.add(umb);
   cyl(root, 0.035, 0.035, 2.5, mat('#eeeeee'), -8.8, 1.25, 3.2, 8);
+  solidRound(-8.8, 3.2, 0.1, 2.8);
   blob(root, -8.8, 3.4, 3.2, 3.2, 0.35);
   for (const dx of [-0.65, 0.65]) {
     const l = new THREE.Group();
@@ -1042,6 +1204,7 @@ function buildBeachMap(scene, root) {
     for (const sx of [-0.27, 0.27]) for (const sz of [-0.6, 0.6]) box(l, 0.04, 0.3, 0.04, mat('#ffffff'), sx, 0.15, sz);
     l.position.set(-8.8 + dx, 0, 3.6);
     root.add(l);
+    solid(-8.8 + dx, 3.45, 0.6, 1.9, 0.6);
   }
   const boardTex = (c) => canvasTexture(64, 256, (ctx) => { ctx.fillStyle = c; ctx.fillRect(0, 0, 64, 256); ctx.fillStyle = '#ffffff'; ctx.fillRect(28, 0, 8, 256); ctx.fillStyle = 'rgba(0,0,0,0.15)'; ctx.fillRect(0, 200, 64, 10); });
   ['#4dd2ff', '#ff7ad9', '#ffd23f'].forEach((c, i) => {
@@ -1052,9 +1215,12 @@ function buildBeachMap(scene, root) {
     root.add(board);
   });
   blob(root, -8.25, -1.5, 3, 1, 0.35);
+  solid(-8.25, -1.5, 2.3, 0.3, 2.1);
   // paper lanterns strung between the palms and the stage
   const lanternItems = [], wire = [];
-  for (const [a, b] of [[[-10, 5.2, -7], [-4.7, 6.5, -9.0]], [[10, 5.8, -7.5], [4.7, 6.5, -9.0]], [[-10.5, 4.6, 4], [10.5, 5, 5]]]) {
+  // tied round a palm trunk (which leans, so find where it is at that height) or a bamboo post
+  const trunk = (x, z, h, y) => { const i = (y - h / 14) / (h / 7); return [x + (x < 0 ? 1 : -1) * 0.015 * i * i, y, z]; };
+  for (const [a, b] of [[trunk(-10, -7, 6.5, 5.2), [-4.7, 6.5, -9.08]], [trunk(10, -7.5, 7, 5.8), [4.7, 6.5, -9.08]], [trunk(-10.5, 4, 5.5, 4.6), trunk(10.5, 5, 6, 5)]]) {
     let prev = null;
     for (let i = 0; i <= 10; i++) {
       const k = i / 10;
@@ -1066,7 +1232,7 @@ function buildBeachMap(scene, root) {
   }
   instanced(root, new THREE.SphereGeometry(0.16, 10, 8), neon('#ffffff'), lanternItems);
   lanternItems.forEach((l) => halo(root, l.x, l.y, l.z, 0.8, l.color, 0.35));
-  root.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(wire), new THREE.LineBasicMaterial({ color: '#3a2a1a' })));
+  cable(root, wire, '#3a2a1a');
 
   // the dressing room is a striped cabana
   const room = buildDressingRoom(root, theme);
@@ -1167,6 +1333,7 @@ const BUILDERS = { studio: buildStudioMap, rooftop: buildRooftopMap, beach: buil
  * dispose removes it so another map can be built in its place.
  */
 export function buildStudio(scene, mapId = DEFAULT_MAP) {
+  resetSolids(); // the new map adds its own
   const root = new THREE.Group();
   root.name = `map:${mapId}`;
   scene.add(root);
