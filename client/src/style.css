@@ -1,16 +1,17 @@
 * { box-sizing: border-box; }
-html, body { margin: 0; height: 100%; background: #0b0816; color: #fff; font-family: system-ui, -apple-system, Segoe UI, sans-serif; overflow: hidden; }
+html, body { margin: 0; height: 100%; background: #0b0816; color: #fff; font-family: Nunito, system-ui, -apple-system, Segoe UI, sans-serif; overflow: hidden; }
+button, input { font-family: inherit; }
 canvas { display: block; }
 
 #join { position: fixed; inset: 0; display: grid; place-items: center; background: radial-gradient(circle at 50% 30%, #3a1450, #0b0816 70%); z-index: 10; }
 .card { width: min(420px, 92vw); padding: 32px; background: rgba(20, 16, 36, 0.92); border: 1px solid #3a2f5a; border-radius: 20px; box-shadow: 0 20px 60px rgba(0,0,0,.5); }
-h1 { margin: 0 0 6px; font-family: Georgia, serif; letter-spacing: 1px; color: #ffd23f; }
+h1 { margin: 0 0 6px; font-family: Fredoka, Nunito, sans-serif; font-weight: 600; font-kerning: none; letter-spacing: 0.5px; color: #ffd23f; }
 h1 span { color: #ff2a45; }
 .tag { margin: 0 0 20px; color: #bbb; }
 label { display: block; font-size: 14px; color: #ccc; margin-bottom: 14px; }
 input { width: 100%; margin-top: 6px; padding: 12px 14px; font-size: 18px; border-radius: 10px; border: 1px solid #4a3f6a; background: #0f0c1c; color: #fff; }
 #code { text-transform: uppercase; letter-spacing: 6px; font-weight: bold; margin-top: 0; }
-button { cursor: pointer; padding: 12px 18px; font-size: 16px; font-weight: 700; border-radius: 10px; border: 0; background: #3a2f5a; color: #fff; }
+button { cursor: pointer; padding: 12px 18px; font-size: 16px; font-weight: 800; border-radius: 10px; border: 0; background: #3a2f5a; color: #fff; }
 button.primary { width: 100%; background: #ff2a45; font-size: 18px; }
 button:disabled { opacity: .5; cursor: wait; }
 .row { display: flex; gap: 10px; }

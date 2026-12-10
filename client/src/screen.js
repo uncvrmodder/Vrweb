@@ -2,10 +2,12 @@
 // changes) with the portrait clip video in the middle as a VideoTexture
 // (decoded by the browser, no per-frame canvas work: cheap on Quest).
 import * as THREE from 'three';
-import { roundRect } from './panel.js';
+import { roundRect, fitText } from './panel.js';
 
 export const INFO_W = 1024;
 export const INFO_H = 576;
+const INFO_SHARP = 2; // canvases are drawn this many times bigger than their layout size, for crisp text
+const STRIP_W = 1024, STRIP_H = 300, STRIP_SHARP = 1.5;
 
 export class BigScreen {
   constructor({ width, height, position }) {
@@ -15,8 +17,8 @@ export class BigScreen {
     this.group.position.copy(position);
 
     this.canvas = document.createElement('canvas');
-    this.canvas.width = INFO_W;
-    this.canvas.height = INFO_H;
+    this.canvas.width = INFO_W * INFO_SHARP;
+    this.canvas.height = INFO_H * INFO_SHARP;
     this.ctx = this.canvas.getContext('2d');
     this.infoTex = new THREE.CanvasTexture(this.canvas);
     this.infoTex.colorSpace = THREE.SRGBColorSpace;
@@ -39,13 +41,13 @@ export class BigScreen {
     // Caption strip under the video: your role, the line to say, and the
     // original's loudness. Small canvas, redrawn only while it changes.
     this.strip = document.createElement('canvas');
-    this.strip.width = 1024;
-    this.strip.height = 300;
+    this.strip.width = STRIP_W * STRIP_SHARP;
+    this.strip.height = STRIP_H * STRIP_SHARP;
     this.stripCtx = this.strip.getContext('2d');
     this.stripTex = new THREE.CanvasTexture(this.strip);
     this.stripTex.colorSpace = THREE.SRGBColorSpace;
     this.stripTex.anisotropy = 4;
-    const sw = width * 0.5, sh = sw * (300 / 1024);
+    const sw = width * 0.5, sh = sw * (STRIP_H / STRIP_W);
     this.stripMesh = new THREE.Mesh(new THREE.PlaneGeometry(sw, sh), new THREE.MeshBasicMaterial({ map: this.stripTex, toneMapped: false }));
     this.stripMesh.position.set(0, -height / 2 + sh / 2 + 0.04, 0.012);
     this.stripMesh.visible = false;
@@ -91,7 +93,9 @@ export class BigScreen {
     this.stripKey = key;
     const ctx = this.stripCtx;
     ctx.save();
-    fn(ctx, this.strip.width, this.strip.height);
+    ctx.setTransform(STRIP_SHARP, 0, 0, STRIP_SHARP, 0, 0);
+    ctx.clearRect(0, 0, STRIP_W, STRIP_H);
+    fn(ctx, STRIP_W, STRIP_H);
     ctx.restore();
     this.stripTex.needsUpdate = true;
   }
@@ -108,6 +112,7 @@ export class BigScreen {
     this.key = key;
     const { ctx } = this;
     ctx.save();
+    ctx.setTransform(INFO_SHARP, 0, 0, INFO_SHARP, 0, 0);
     fn(ctx, this);
     ctx.restore();
     this.infoTex.needsUpdate = true;
@@ -168,12 +173,13 @@ export function titleCard(ctx, lines) {
   ctx.textAlign = 'center';
   ctx.textBaseline = 'alphabetic';
   ctx.fillStyle = '#ffd23f';
-  ctx.font = 'bold 84px Georgia, serif';
-  ctx.fillText('DUB NIGHT LIVE', INFO_W / 2, 160);
+  ctx.shadowColor = 'rgba(255,120,40,0.55)'; ctx.shadowBlur = 24;
+  fitText(ctx, 'DUB NIGHT LIVE', INFO_W / 2, 160, INFO_W - 80, '600 88px Fredoka, Nunito, sans-serif');
+  ctx.shadowBlur = 0;
+  ctx.fontKerning = 'auto';
   lines.forEach(([text, color = '#fff', size = 30], i) => {
     ctx.fillStyle = color;
-    ctx.font = `${size}px system-ui, sans-serif`;
-    ctx.fillText(text, INFO_W / 2, 240 + i * 46);
+    fitText(ctx, text, INFO_W / 2, 240 + i * 46, INFO_W - 80, `800 ${size}px Nunito, system-ui, sans-serif`);
   });
 }
 
@@ -189,8 +195,8 @@ export function voteBoard(ctx, cards, footer) {
   ctx.textAlign = 'center';
   ctx.textBaseline = 'alphabetic';
   ctx.fillStyle = '#ffd23f';
-  ctx.font = 'bold 44px Georgia, serif';
-  ctx.fillText('VOTE FOR TONIGHT’S CLIP', INFO_W / 2, 56);
+  fitText(ctx, 'VOTE FOR TONIGHT’S CLIP', INFO_W / 2, 56, INFO_W - 60, '600 46px Fredoka, Nunito, sans-serif');
+  ctx.fontKerning = 'auto';
   // one row for up to 4 clips, two rows up to 14, three beyond that
   const n = cards.length, gap = n > 14 ? 10 : 16;
   const rows = n > 14 ? 3 : n > 4 ? 2 : 1, cols = Math.ceil(n / rows);
@@ -207,12 +213,12 @@ export function voteBoard(ctx, cards, footer) {
     ctx.fillStyle = '#0d0a1a';
     ctx.fillRect(x, top, cw, ph);
     if (c.secret) {
-      ctx.font = `${Math.min(cw, ph) * 0.55}px system-ui, sans-serif`;
+      ctx.font = `${Math.min(cw, ph) * 0.55}px Nunito, system-ui, sans-serif`;
       ctx.textBaseline = 'middle';
       ctx.fillText('🤫', x + cw / 2, top + ph / 2);
       ctx.textBaseline = 'alphabetic';
     } else if (c.dice) {
-      ctx.font = `${Math.min(cw, ph) * 0.6}px system-ui, sans-serif`;
+      ctx.font = `${Math.min(cw, ph) * 0.6}px Nunito, system-ui, sans-serif`;
       ctx.textBaseline = 'middle';
       ctx.fillText('🎲', x + cw / 2, top + ph / 2);
       ctx.textBaseline = 'alphabetic';
@@ -225,25 +231,32 @@ export function voteBoard(ctx, cards, footer) {
     const dark = c.leading;
     ctx.textAlign = 'center';
     ctx.fillStyle = dark ? '#141024' : '#fff';
-    ctx.font = `bold ${rows > 2 ? 15 : cols > 5 ? 16 : rows > 1 ? 19 : 24}px system-ui, sans-serif`;
-    ctx.fillText(c.title, x + cw / 2, top + ph + (rows > 2 ? 17 : rows > 1 ? 24 : 32), cw - 8);
+    fitText(ctx, c.title, x + cw / 2, top + ph + (rows > 2 ? 17 : rows > 1 ? 24 : 32), cw - 8, `800 ${rows > 2 ? 15 : cols > 5 ? 16 : rows > 1 ? 19 : 24}px Nunito, system-ui, sans-serif`);
     let y = top + ph + (rows > 2 ? 38 : rows > 1 ? 52 : 96);
     if (rows === 1) {
-      ctx.font = '18px system-ui, sans-serif';
+      ctx.font = '600 18px Nunito, system-ui, sans-serif';
       ctx.fillStyle = dark ? '#3a2a00' : '#bbb';
       ctx.fillText(c.info, x + cw / 2, top + ph + 56);
     }
-    ctx.font = `bold ${rows > 2 ? 18 : rows > 1 ? 24 : 30}px system-ui, sans-serif`;
+    // the vote count, then a dot in each voter's colour, centred together under the title
+    const vs = rows > 2 ? 16 : rows > 1 ? 22 : 30;
+    ctx.font = `800 ${vs}px Nunito, system-ui, sans-serif`;
     ctx.fillStyle = dark ? '#141024' : '#ffd23f';
-    ctx.fillText(`🗳 ${c.votes}`, x + cw / 2 - 30, y);
+    const label = `🗳 ${c.votes}`, lw = ctx.measureText(label).width;
+    const dots = Math.min(4, c.voters.length), r = rows > 2 ? 4.5 : 6, dw = dots ? 8 + dots * (r * 2 + 3) : 0;
+    const lx = x + cw / 2 - (lw + dw) / 2;
+    ctx.textAlign = 'left';
+    ctx.fillText(label, lx, y);
     c.voters.slice(0, 8).forEach((col2, k) => {
       ctx.fillStyle = col2;
-      ctx.beginPath(); ctx.arc(x + cw / 2 + 18 + (k % 4) * 16, y - 16 + Math.floor(k / 4) * 15, 6, 0, Math.PI * 2); ctx.fill();
+      const twoRows = c.voters.length > 4;
+      ctx.beginPath(); ctx.arc(lx + lw + 8 + r + (k % 4) * (r * 2 + 3), y - vs * 0.36 + (twoRows ? (Math.floor(k / 4) - 0.5) * (r * 2 + 1) : 0), r, 0, Math.PI * 2); ctx.fill();
     });
+    ctx.textAlign = 'center';
   });
   ctx.textAlign = 'center';
   ctx.fillStyle = '#ccc';
-  ctx.font = '22px system-ui, sans-serif';
+  ctx.font = '600 22px Nunito, system-ui, sans-serif';
   ctx.fillText(footer, INFO_W / 2, INFO_H - 12);
 }
 
@@ -256,18 +269,26 @@ export function sidePanels(ctx, frac, left, right, accent = '#ff2a45') {
   ctx.fillStyle = accent;
   ctx.fillRect(pw - 6, 0, 6, INFO_H);
   ctx.fillRect(pw + vw, 0, 6, INFO_H);
+  // a column of text; shrunk as a whole if it would run off the bottom
   const col = (items, x0) => {
-    let y = 70;
-    for (const [text, color = '#fff', size = 30] of items) {
-      ctx.fillStyle = color;
-      ctx.font = `bold ${size}px system-ui, sans-serif`;
-      ctx.textAlign = 'center';
-      for (const line of wrap(ctx, text, pw - 40)) {
-        ctx.fillText(line, x0 + pw / 2, y);
-        y += size * 1.2;
+    const run = (k, draw) => {
+      let y = 70;
+      for (const [text, color = '#fff', size = 30] of items) {
+        const sz = Math.round(size * k);
+        ctx.fillStyle = color;
+        ctx.font = `800 ${sz}px Nunito, system-ui, sans-serif`;
+        ctx.textAlign = 'center';
+        for (const line of wrap(ctx, text, pw - 36)) {
+          if (draw) ctx.fillText(line, x0 + pw / 2, y, pw - 24);
+          y += sz * 1.2;
+        }
+        y += 14 * k;
       }
-      y += 14;
-    }
+      return y;
+    };
+    let k = 1;
+    while (k > 0.55 && run(k, false) > INFO_H - 24) k -= 0.05;
+    run(k, true);
   };
   col(left, 0);
   col(right, pw + vw + 6);
@@ -279,10 +300,9 @@ export function bigBadge(ctx, frac, text, color) {
   roundRect(ctx, 20, INFO_H - 120, pw - 40, 90, 18);
   ctx.fill();
   ctx.fillStyle = '#111';
-  ctx.font = 'bold 34px system-ui, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(text, pw / 2, INFO_H - 75);
+  fitText(ctx, text, pw / 2, INFO_H - 75, pw - 60, '900 34px Nunito, system-ui, sans-serif');
   ctx.textBaseline = 'alphabetic';
 }
 
@@ -340,7 +360,7 @@ export function drawCaptionStrip(ctx, W, H, o) {
   ctx.fillStyle = '#0b0918';
   ctx.fillRect(0, 0, W, H);
   ctx.textBaseline = 'middle';
-  ctx.font = 'bold 22px system-ui, sans-serif';
+  ctx.font = '800 22px Nunito, system-ui, sans-serif';
   ctx.textAlign = 'left';
   ctx.fillStyle = '#ffd23f';
   ctx.fillText(o.role || '', 16, 20);
@@ -363,7 +383,7 @@ export function drawCaptionStrip(ctx, W, H, o) {
     const words = lineWords(line);
     let size = 30;
     const prefix = `${now ? '' : 'NEXT · '}${who}: `;
-    const measure = () => { ctx.font = `bold ${size}px system-ui, sans-serif`; return ctx.measureText(prefix + words.map((w) => w.text).join(' ')).width; };
+    const measure = () => { ctx.font = `800 ${size}px Nunito, system-ui, sans-serif`; return ctx.measureText(prefix + words.map((w) => w.text).join(' ')).width; };
     // wrap onto two rows rather than shrinking the words too small
     while (measure() > (W - 32) * 2 && size > 18) size -= 2;
     const rows = measure() > W - 32 ? 2 : 1;
@@ -372,7 +392,7 @@ export function drawCaptionStrip(ctx, W, H, o) {
       const base = mine ? '#ffd23f' : '#ffffff';
       return { text: `${w.text} `, color: saying ? '#ff4fd8' : said || !now ? base : mine ? 'rgba(255,210,63,0.45)' : 'rgba(255,255,255,0.4)' };
     })];
-    ctx.font = `bold ${size}px system-ui, sans-serif`;
+    ctx.font = `800 ${size}px Nunito, system-ui, sans-serif`;
     // lay the words out in rows, centred
     const lines = [[]];
     let w = 0;
@@ -429,7 +449,7 @@ export function drawCaptionStrip(ctx, W, H, o) {
     const mine = l.v === mineV;
     lineWords(l).forEach((wd, i) => {
       const saying = t != null && t >= wd.start && t < wd.end;
-      ctx.font = `${saying ? 'bold ' : ''}${mine ? 21 : 18}px system-ui, sans-serif`;
+      ctx.font = `${saying ? '800 ' : '600 '}${mine ? 21 : 18}px Nunito, system-ui, sans-serif`;
       const top = l.v === 1;
       const y = top ? ly0 + 12 + (i % 2) * 22 : ly1 - 12 - (i % 2) * 22;
       ctx.fillStyle = saying ? '#ff4fd8' : mine ? '#ffd23f' : '#d8d4f0';
@@ -461,13 +481,6 @@ export function drawCaptionStrip(ctx, W, H, o) {
   ctx.strokeStyle = 'rgba(255,255,255,0.5)'; ctx.lineWidth = 1.5;
   ctx.strokeRect(X(Math.max(part.start, tl)), oy0 - 1, X(Math.min(part.end, tl + LANE_SECONDS)) - X(Math.max(part.start, tl)), oy1 - oy0 + 2);
   if (t != null && t >= part.start && t <= part.end) { ctx.fillStyle = '#ff2a45'; ctx.fillRect(X(t) - 1.5, oy0 - 3, 3, oy1 - oy0 + 6); }
-}
-
-function fitText(ctx, text, x, y, maxW, size) {
-  let s = size;
-  ctx.font = `bold ${s}px system-ui, sans-serif`;
-  while (ctx.measureText(text).width > maxW && s > 16) { s -= 2; ctx.font = `bold ${s}px system-ui, sans-serif`; }
-  ctx.fillText(text, x, y);
 }
 
 /** Small waveform: original loudness (blue) with a take (pink) on top. */

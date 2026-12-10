@@ -1,6 +1,16 @@
 import { AudioEngine } from './audio.js';
 import { connect } from './net.js';
 import { Game } from './game.js';
+import { loadFonts } from './panel.js';
+// The UI fonts, bundled so they work offline and look the same everywhere.
+import '@fontsource/nunito/latin-400.css';
+import '@fontsource/nunito/latin-600.css';
+import '@fontsource/nunito/latin-700.css';
+import '@fontsource/nunito/latin-800.css';
+import '@fontsource/nunito/latin-900.css';
+import '@fontsource/fredoka/latin-500.css';
+import '@fontsource/fredoka/latin-600.css';
+import '@fontsource/fredoka/latin-700.css';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -57,6 +67,7 @@ async function start(code) {
       await navigator.clipboard?.writeText(location.href).catch(() => {});
       hud.toast('Invite link copied!');
     };
+    await loadFonts(); // the 3D screens draw text once, so the fonts must be ready first
     const game = new Game({ room, audio, hud });
     window.__game = game; // handy for debugging
     hud.toast(audio.mic ? 'Welcome to the studio! Click to look around.' : 'No microphone: you can watch, but not record or talk.', 5000);

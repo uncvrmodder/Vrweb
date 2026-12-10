@@ -14,7 +14,7 @@ import { buildStudio, makeDimmer, SEATS, CONSOLES, SCREEN, DRESSING, MAPS, DEFAU
 import { makePopcorn, makeHandful, setPopcornLeft, Flyers, SCOOPS } from './popcorn.js';
 import { cleanLook, randomLook } from '../../shared/looks.js';
 import { BigScreen, voteBoard, titleCard, sidePanels, bigBadge, drawCaptionStrip, miniWave } from './screen.js';
-import { Panel, textSprite } from './panel.js';
+import { Panel, textSprite, fitText, roundRect } from './panel.js';
 import { Avatar, Reactions } from './avatar.js';
 import { Controls } from './controls.js';
 import { VoiceMesh } from './voice.js';
@@ -1321,38 +1321,42 @@ export class Game {
   /** Results card: overall rating + every scene's two takes with waveforms. */
   drawResults(ctx) {
     const s = this.state, clip = this.clip;
-    ctx.fillStyle = '#1626d6';
+    const bg = ctx.createLinearGradient(0, 0, 1024, 576);
+    bg.addColorStop(0, '#1b0f3a'); bg.addColorStop(1, '#4a1240');
+    ctx.fillStyle = bg;
     ctx.fillRect(0, 0, 1024, 576);
-    ctx.fillStyle = 'rgba(255,255,255,0.3)';
-    ctx.fillRect(0, 58, 1024, 2);
-    ctx.fillStyle = '#fff';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.font = '40px system-ui, sans-serif';
-    ctx.fillText('Results', 512, 30);
+    ctx.fillStyle = '#ffd23f';
+    fitText(ctx, '🏆 RESULTS', 512, 36, 900, '600 46px Fredoka, Nunito, sans-serif');
+    ctx.fontKerning = 'auto';
     const scores = [...s.recordings.values()].map((r) => r.score);
     const overall = scores.length ? scores.reduce((a, b) => a + b, 0) / scores.length : 0;
-    ctx.font = 'bold 52px system-ui, sans-serif';
+    ctx.fillStyle = '#ff4fd8';
+    ctx.font = '900 56px Nunito, system-ui, sans-serif';
     ctx.fillText(`${overall.toFixed(2)}%`, 512, 100);
-    ctx.font = '34px system-ui, sans-serif';
-    ctx.fillText(verdict(overall), 512, 148);
-    const rowH = 56, y0 = 186;
+    ctx.fillStyle = '#fff';
+    fitText(ctx, verdict(overall), 512, 146, 900, '700 30px Nunito, system-ui, sans-serif');
+    // one row per scene: its name, then each voice's player, score and wave
+    const rows = clip.parts.length;
+    const top = 178, rowH = Math.min(64, (576 - top - 12) / rows);
     clip.parts.forEach((part, i) => {
-      const y = y0 + i * rowH;
+      const y = top + i * rowH;
+      ctx.fillStyle = i % 2 ? 'rgba(255,255,255,0.04)' : 'rgba(255,255,255,0.08)';
+      roundRect(ctx, 10, y + 2, 1004, rowH - 4, 10); ctx.fill();
       ctx.textAlign = 'left';
       ctx.fillStyle = '#fff';
-      ctx.font = 'bold 20px system-ui, sans-serif';
-      ctx.fillText(part.name, 16, y + rowH / 2 - 4);
+      fitText(ctx, part.name, 22, y + rowH / 2, 200, `800 ${Math.min(22, rowH * 0.4)}px Nunito, system-ui, sans-serif`);
       [1, 2].forEach((v) => {
         const key = `${part.id}:${v}`;
         const rec = s.recordings.get(key);
-        const x = 250 + (v - 1) * 390;
+        const x = 236 + (v - 1) * 390;
+        const fs = Math.min(18, rowH * 0.32);
         ctx.fillStyle = s.players.get(s.cast.get(key))?.color || '#bbb';
-        ctx.font = '18px system-ui, sans-serif';
-        ctx.fillText(`${rec ? rec.playerName.slice(0, 10) : '—'}`, x, y + 14);
-        ctx.fillStyle = '#fff';
-        ctx.fillText(rec ? `Score: ${rec.score.toFixed(2)}` : 'no take', x, y + 36);
-        miniWave(ctx, x + 120, y + 4, 250, rowH - 12, part, this.volume, rec ? decodeEnv(rec.env) : null);
+        fitText(ctx, rec ? rec.playerName : '—', x, y + rowH * 0.33, 116, `800 ${fs}px Nunito, system-ui, sans-serif`);
+        ctx.fillStyle = rec ? '#fff' : '#9a93b8';
+        fitText(ctx, rec ? `${rec.score.toFixed(2)}%` : 'no take', x, y + rowH * 0.7, 116, `${rec ? 800 : 600} ${fs}px Nunito, system-ui, sans-serif`);
+        miniWave(ctx, x + 124, y + 7, 250, rowH - 14, part, this.volume, rec ? decodeEnv(rec.env) : null);
       });
     });
   }

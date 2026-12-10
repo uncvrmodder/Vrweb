@@ -208,7 +208,7 @@ function instanced(parent, geometry, material, items) {
 function signTexture(text, color, bg = '#1a0508') {
   return canvasTexture(512, 160, (ctx) => {
     ctx.fillStyle = bg; ctx.fillRect(0, 0, 512, 160);
-    ctx.font = `bold ${text.length > 8 ? 64 : 110}px system-ui, sans-serif`;
+    ctx.font = `800 ${text.length > 8 ? 64 : 110}px Nunito, system-ui, sans-serif`;
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.shadowColor = color; ctx.shadowBlur = 30;
     ctx.fillStyle = color; ctx.fillText(text, 256, 86);
@@ -216,7 +216,7 @@ function signTexture(text, color, bg = '#1a0508') {
   });
 }
 /** Neon tube lettering on a transparent background. */
-function neonText(text, color, w = 1024, h = 256, font = 'bold 150px system-ui, sans-serif') {
+function neonText(text, color, w = 1024, h = 256, font = '800 150px Nunito, system-ui, sans-serif') {
   return canvasTexture(w, h, (ctx) => {
     ctx.font = font; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.shadowColor = color; ctx.shadowBlur = 40; ctx.strokeStyle = color; ctx.lineWidth = 14;
@@ -526,8 +526,8 @@ function buildDressingRoom(root, theme) {
     ctx.fillStyle = fg; ctx.beginPath(); ctx.ellipse(128, 180, 55, 80, 0, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(108, 150, 16, 0, 7); ctx.arc(148, 150, 16, 0, 7); ctx.fill();
     ctx.fillStyle = '#111'; ctx.beginPath(); ctx.arc(110, 153, 7, 0, 7); ctx.arc(146, 153, 7, 0, 7); ctx.fill();
-    ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.font = 'bold 34px system-ui'; ctx.fillText(title, 128, 52);
-    ctx.font = 'bold 20px system-ui'; ctx.fillText(sub, 128, 320);
+    ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.font = '800 34px Nunito, system-ui, sans-serif'; ctx.fillText(title, 128, 52);
+    ctx.font = '700 20px Nunito, system-ui, sans-serif'; ctx.fillText(sub, 128, 320);
     ctx.strokeStyle = '#fff'; ctx.lineWidth = 8; ctx.strokeRect(4, 4, 248, 352);
   });
   [['STAR', 'BEAN OF THE MONTH', '#c2185b', '#ffd23f', 11.4], ['DUB IT!', 'TONIGHT · LIVE', '#1e4fa8', '#7ee081', 12.9]].forEach(([t, s2, bg, fg, z]) => {
@@ -565,7 +565,7 @@ function buildStudioMap(scene, root) {
     speckle(ctx, W, H, 3000, ['rgba(0,0,0,0.12)', 'rgba(255,255,255,0.04)'], 2);
     ctx.strokeStyle = '#ffd23f'; ctx.lineWidth = 6; ctx.strokeRect(16, 16, W - 32, H - 32);
     ctx.strokeStyle = 'rgba(255,210,63,0.4)'; ctx.lineWidth = 2; ctx.strokeRect(30, 30, W - 60, H - 60);
-    ctx.fillStyle = 'rgba(255,210,63,0.12)'; ctx.font = 'bold 120px Georgia, serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = 'rgba(255,210,63,0.12)'; ctx.font = '600 120px Fredoka, Nunito, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillText('DNL', W / 2, H / 2);
   });
   plane(root, 9.5, 7, texMat(carpet), 0, 0.006, 2.2, -Math.PI / 2);

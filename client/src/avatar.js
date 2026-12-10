@@ -607,7 +607,7 @@ export class Reactions {
     this.items = [];
   }
   spawn(emoji, pos) {
-    const s = textSprite(emoji, { bg: null, height: 0.45, font: '64px system-ui, "Apple Color Emoji", "Noto Color Emoji", sans-serif' });
+    const s = textSprite(emoji, { bg: null, height: 0.45, font: '128px system-ui, "Apple Color Emoji", "Noto Color Emoji", sans-serif' });
     s.position.copy(pos);
     s.position.y += 0.6;
     this.scene.add(s);
