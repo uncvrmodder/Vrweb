@@ -6,13 +6,17 @@
 import * as THREE from 'three';
 
 const GRAVITY = 9.8; // m/s²
-const HAND_RADIUS = 0.07; // controller centre to the "skin" of the hand
+const HAND_RADIUS = 0.1; // controller centre to the "skin" of the hand (generous, so the floor is easy to catch)
 const MAX_SPEED = 7; // m/s
 const FLING_BOOST = 1.15; // a little extra on release, so throws feel snappy
 const GROUND_FRICTION = 8; // how fast sliding stops on the ground (1/s)
-// Like a gorilla, your body sits low: the rig rests this far below the floor,
-// so the floor is at about waist height and your hands reach it without bending.
-export const RIG_DROP = 0.55;
+// Like a gorilla, your body sits low: the rig rests below the real floor so the
+// game's floor is at about hip height and your hands reach it without bending.
+// How low depends on how tall you stand: the floor goes at FLOOR_FRACTION of
+// your standing head height (about 0.75 m up for a 1.6 m tall headset).
+const FLOOR_FRACTION = 0.47;
+const MIN_DROP = 0.5, MAX_DROP = 0.95;
+const DEFAULT_HEAD = 1.6; // until we've seen the player stand
 
 // Solid things in the studio (see studio.js): floor, ceiling, walls, stage.
 const WALL_X = 12, WALL_BACK = -10, WALL_FRONT = 10, CEILING = 8;
@@ -37,6 +41,7 @@ export class GorillaMover {
     this.velocity = new THREE.Vector3();
     this.hands = [{ anchor: null }, { anchor: null }];
     this.wasHolding = false;
+    this.standHeight = 0; // tallest head height seen (crouching doesn't lower the floor)
   }
 
   reset() {
@@ -45,15 +50,27 @@ export class GorillaMover {
     this.wasHolding = false;
   }
 
+  /** Start measuring the player's height again (new VR session, or turned on). */
+  recalibrate() { this.standHeight = 0; }
+
+  /** How far below the real floor the body rests. */
+  get drop() {
+    const head = this.standHeight > 0.9 ? this.standHeight : DEFAULT_HEAD;
+    return Math.min(MAX_DROP, Math.max(MIN_DROP, head * FLOOR_FRACTION));
+  }
+
   /** Is either hand stuck to a surface right now? */
   get holding() { return this.hands.some((h) => h.anchor); }
 
   /**
    * One step. rig: the Object3D that carries the camera and controllers.
    * handsLocal: each hand's position inside the rig (or null if not tracked).
+   * headLocalY: the headset's height above the real floor (to size the body).
    */
-  step(dt, rig, handsLocal) {
+  step(dt, rig, handsLocal, headLocalY = 0) {
     dt = Math.min(dt, 0.05);
+    if (headLocalY > this.standHeight) this.standHeight = Math.min(2.1, headLocalY);
+    const drop = this.drop;
     rig.updateMatrixWorld();
     const correction = new THREE.Vector3();
     let n = 0;
@@ -81,10 +98,10 @@ export class GorillaMover {
     if (this.velocity.length() > MAX_SPEED) this.velocity.setLength(MAX_SPEED);
 
     // the body can't sink into the ground
-    const feet = rig.position.y + RIG_DROP;
+    const feet = rig.position.y + drop;
     const g = groundAt(rig.position.x, rig.position.z, feet);
     if (feet < g) {
-      rig.position.y = g - RIG_DROP;
+      rig.position.y = g - drop;
       if (this.velocity.y < 0) this.velocity.y = 0;
       if (n === 0) {
         const k = Math.exp(-GROUND_FRICTION * dt);

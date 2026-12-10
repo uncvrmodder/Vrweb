@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { XRControllerModelFactory } from 'three/examples/jsm/webxr/XRControllerModelFactory.js';
 import { BOUNDS } from './studio.js';
-import { GorillaMover, RIG_DROP } from './gorilla.js';
+import { GorillaMover } from './gorilla.js';
 
 const SPEED = 2.4; // m/s
 const EYE = 1.6;
@@ -53,6 +53,7 @@ export class Controls {
     });
 
     // ---- VR controllers ----
+    renderer.xr.addEventListener('sessionstart', () => this.mover.recalibrate()); // measure this player's height
     const factory = new XRControllerModelFactory();
     this.controllers = [0, 1].map((i) => {
       const c = renderer.xr.getController(i);
@@ -79,7 +80,8 @@ export class Controls {
   setGorilla(on) {
     this.gorilla = !!on;
     this.mover.reset();
-    this.rig.position.y = this.gorilla && this.renderer.xr.isPresenting ? -RIG_DROP : 0;
+    this.mover.recalibrate();
+    this.rig.position.y = this.gorilla && this.renderer.xr.isPresenting ? -this.mover.drop : 0;
   }
 
   /** Is Gorilla Tag movement actually driving the body right now (on, and in VR)? */
@@ -87,7 +89,7 @@ export class Controls {
 
   /** Teleport so the player stands at (x, z) looking toward (lookX, lookZ). */
   placeAt(x, z, lookX = 0, lookZ = -9) {
-    this.rig.position.set(x, this.gorillaActive ? -RIG_DROP : 0, z);
+    this.rig.position.set(x, this.gorillaActive ? -this.mover.drop : 0, z);
     this.mover.reset();
     this.yaw = Math.atan2(-(lookX - x), -(lookZ - z));
     this.pitch = 0;
@@ -197,7 +199,7 @@ export class Controls {
         const i = c.userData.handedness === 'left' ? 0 : c.userData.handedness === 'right' ? 1 : -1;
         if (i >= 0 && c.visible !== false) local[i] = c.position.clone();
       }
-      this.mover.step(dt, this.rig, local);
+      this.mover.step(dt, this.rig, local, this.camera.position.y);
     } else if (!xr && this.rig.position.y !== 0) {
       this.rig.position.y = 0;
     }

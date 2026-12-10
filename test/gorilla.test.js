@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { GorillaMover, touching, RIG_DROP } from '../client/src/gorilla.js';
+import { GorillaMover, touching } from '../client/src/gorilla.js';
+
+const RIG_DROP = new GorillaMover().drop; // 1.6 m player
 
 // Simulates a player standing in the open middle of the studio.
 function setup() {
@@ -18,6 +20,23 @@ test('surfaces: floor, walls, stage', () => {
   assert.ok(touching(new THREE.Vector3(11.99, 1, 0)), 'side wall');
   assert.ok(touching(new THREE.Vector3(0, 0.45, -6)), 'stage top');
   assert.ok(!touching(new THREE.Vector3(0, 0.7, -6)), 'above the stage');
+});
+
+test('the floor is at about hip height, sized to the player', () => {
+  const m = new GorillaMover();
+  assert.ok(m.drop > 0.7 && m.drop < 0.8, `1.6 m player: floor ${m.drop.toFixed(2)} m up`);
+  const kid = new GorillaMover();
+  kid.step(1 / 90, new THREE.Object3D(), [null, null], 1.25);
+  assert.ok(kid.drop < m.drop, 'shorter player gets a lower floor');
+  const tall = new GorillaMover();
+  tall.step(1 / 90, new THREE.Object3D(), [null, null], 1.9);
+  assert.ok(tall.drop > m.drop, 'taller player gets a higher floor');
+  // crouching later doesn't move the floor
+  const d = tall.drop;
+  tall.step(1 / 90, new THREE.Object3D(), [null, null], 1.0);
+  assert.equal(tall.drop, d);
+  // a relaxed standing hand (about 0.8 m up) can touch it with the hand's size
+  assert.ok(touching(new THREE.Vector3(0, 0.82 - m.drop, 0)), 'hand at 0.82 m real height touches the floor');
 });
 
 test('standing still: gravity keeps you on the ground, no drifting', () => {
