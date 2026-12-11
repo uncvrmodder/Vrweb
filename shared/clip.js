@@ -824,28 +824,32 @@ export const CLIPS = {
     video: '/clips/secret.mp4',
     poster: '/clips/secret.jpg',
     aspect: 576 / 1024,
-    duration: 33.6,
+    duration: 55.3,
     voices: 2,
     voiceNames: ['The Robot', 'Robot’s Ego'],
     volume: '/clips/secret.volume.json',
     bg: '/clips/secret.bg.m4a',
     parts: [
-      { id: 'x1', name: 'Spectators', start: 0, end: 12.47, color: '#4dd2ff', lines: [
-        { v: 1, start: 0.0, end: 3.14, text: 'Orion Drift just added spectators so everybody can use it.' },
-        { v: 2, start: 3.24, end: 4.02, text: 'Well, kinda.' },
-        { v: 1, start: 4.22, end: 7.84, text: 'So in this new update, there is a new replay mode you can now go in.' },
-        { v: 2, start: 7.94, end: 12.4, text: 'What I love about this update is that we can actually go back into our replay and check ourselves out.' },
+      { id: 'x1', name: 'Most Underrated', start: 0, end: 15.6, color: '#4dd2ff', lines: [
+        { v: 1, start: 0.0, end: 2.98, text: 'Is this the most underrated VR game in VR history?' },
+        { v: 2, start: 3.3, end: 4.0, text: 'Let me explain.' },
+        { v: 1, start: 4.44, end: 9.44, text: 'This is Orion Drift, and it’s made by Another Axiom, who are the developers of Gorilla Tag.' },
+        { v: 2, start: 9.78, end: 15.5, text: 'But with that being said, you may say, what does a developer that makes monkey games know about making a VR esports game?' },
       ] },
-      { id: 'x2', name: 'Look at Me', start: 12.47, end: 19.33, color: '#ff7ad9', lines: [
-        { v: 1, start: 12.54, end: 14.96, text: 'I think it would be perfect for content creators to have clips and stuff.' },
-        { v: 2, start: 15.16, end: 17.0, text: 'Like, for example, like, l-look at me.' },
-        { v: 2, start: 17.74, end: 19.22, text: 'Look, I just look very handsome, huh?' },
+      { id: 'x2', name: 'A Story for You', start: 15.6, end: 30.68, color: '#ff7ad9', lines: [
+        { v: 1, start: 15.74, end: 17.08, text: 'Well, I’ve got a story for you.' },
+        { v: 2, start: 17.38, end: 24.84, text: 'After beloved game Echo VR shut down, a lot of the developers from Echo moved to Another Axiom to help work on Gorilla Tag.' },
+        { v: 1, start: 24.84, end: 30.6, text: 'But there was one thing missing: a game just like Echo VR, made by the people that made Echo VR.' },
       ] },
-      { id: 'x3', name: 'Way Over Budget', start: 19.33, end: 33.6, color: '#ffd23f', lines: [
-        { v: 1, start: 19.44, end: 22.28, text: 'And also, there is a bunch of new stuff I wanna go over.' },
-        { v: 2, start: 22.52, end: 25.72, text: 'First of all, there’s a ship. The ship has went over to somewhere else.' },
-        { v: 1, start: 25.72, end: 30.68, text: 'And they added some new stuff in the Stark Supply that costs way over your budget.' },
-        { v: 2, start: 30.88, end: 33.12, text: 'I hope you guys enjoyed this video and have a good day, drifters!' },
+      { id: 'x3', name: 'Driftball', start: 30.68, end: 41.65, color: '#ffd23f', lines: [
+        { v: 2, start: 30.68, end: 33.82, text: 'But with that being said, let me showcase some of the game modes in this game.' },
+        { v: 1, start: 33.82, end: 36.74, text: 'This is Driftball, which is one of the main game modes,' },
+        { v: 2, start: 36.74, end: 41.6, text: 'which also has a gigantic competitive scene where you can join up and play ranked queues.' },
+      ] },
+      { id: 'x4', name: 'Drift Blitz', start: 41.65, end: 55.3, color: '#7ee081', lines: [
+        { v: 1, start: 41.68, end: 45.72, text: 'With that being said, though, I’m gonna show you another game mode named Drift Blitz now.' },
+        { v: 2, start: 45.72, end: 48.86, text: 'This is Drift Blitz, one of my favorite game modes to play in Orion Drift.' },
+        { v: 2, start: 52.12, end: 54.96, text: 'Well, anyways, with that being said, will you be trying out Orion Drift?' },
       ] },
     ],
   },
