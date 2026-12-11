@@ -1,11 +1,14 @@
 // Desktop (WASD + mouse look + click) and VR (Quest controllers: left stick
 // move, right stick snap-turn, trigger to press screens, A/B/X/Y reactions).
+// Jump with Space, or in VR push the right stick up or click a stick.
 import * as THREE from 'three';
 import { XRControllerModelFactory } from 'three/examples/jsm/webxr/XRControllerModelFactory.js';
 import { clampToStudio, groundAt, floorUnder } from './studio.js';
 import { GorillaMover } from './gorilla.js';
 
 const SPEED = 2.4; // m/s
+const JUMP = 3.7; // m/s straight up (about 0.7 m high)
+const GRAVITY = 9.8;
 const EYE = 1.6;
 export const SEAT_EYE = 1.45; // eye height when sitting in a theatre seat
 
@@ -35,6 +38,14 @@ export class Controls {
     // Gorilla Tag movement (VR): push off surfaces with your hands instead of the stick
     this.gorilla = false;
     this.mover = new GorillaMover();
+    // jumping
+    this.vy = 0; // feet's vertical speed (m/s)
+    this.jumpQueued = false;
+    this.jumpLatch = false;
+    this.onJump = null;
+    this.onLand = null; // (speed) you hit the ground
+    this.bob = 0; // the camera dips when you land (desktop)
+    this.bobV = 0;
 
     // ---- desktop ----
     addEventListener('keydown', (e) => {
@@ -43,6 +54,7 @@ export class Controls {
       if (/^Digit[1-4]$/.test(e.code)) this.onReact?.(Number(e.code.slice(5)) - 1);
       if (e.code === 'KeyM') this.onToggleMute?.();
       if (e.code === 'KeyE') this.onEmptyClick?.();
+      if (e.code === 'Space') { this.jumpQueued = true; e.preventDefault(); }
     });
     addEventListener('keyup', (e) => this.keys.delete(e.code));
     addEventListener('blur', () => this.keys.clear());
@@ -200,7 +212,14 @@ export class Controls {
             this.snapLatch = true;
             this.snapTurn(ax[0] > 0 ? -Math.PI / 4 : Math.PI / 4);
           } else if (Math.abs(ax[0]) < 0.3) this.snapLatch = false;
+          // push the right stick up to jump
+          if (ax[1] < -0.75 && Math.abs(ax[0]) < 0.5 && !this.jumpLatch) { this.jumpLatch = true; this.jumpQueued = true; } else if (ax[1] > -0.4) this.jumpLatch = false;
         }
+        // or click either stick
+        const stickKey = `${src.handedness}stick`;
+        const click = !!gp.buttons[3]?.pressed;
+        if (click && !this.buttonLatch.get(stickKey)) this.jumpQueued = true;
+        this.buttonLatch.set(stickKey, click);
         // A/B (right) and X/Y (left) are buttons 4 and 5 on Quest controllers
         [4, 5].forEach((bi) => {
           const key = `${src.handedness}${bi}`;
@@ -217,7 +236,7 @@ export class Controls {
       if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) move.x += 1;
       if (move.length() > 1) move.normalize();
       this.rig.rotation.y = 0;
-      this.camera.position.set(0, this.seated ? SEAT_EYE : EYE, 0);
+      this.camera.position.set(0, (this.seated ? SEAT_EYE : EYE) + this.bob, 0);
       this.camera.rotation.set(this.pitch, this.yaw, 0, 'YXZ');
     }
 
@@ -250,12 +269,32 @@ export class Controls {
     this.rig.position.x += hx - head.x;
     this.rig.position.z += hz - head.z;
     if (walking) {
-      // feet follow the ground: step straight up onto low things, drop down off them
+      // feet follow the ground: step straight up onto low things, drop down
+      // off them, and jump (gravity brings you back)
       const y = this.rig.position.y;
       const g = groundAt(hx, hz, y);
-      this.fall = g >= y ? 0 : Math.min(8, (this.fall || 0) + 9.8 * dt);
-      this.rig.position.y = g >= y ? g : Math.max(g, y - this.fall * dt);
-    }
+      const grounded = y <= g + 0.001 && this.vy <= 0;
+      if (this.jumpQueued && grounded) { this.vy = JUMP; this.onJump?.(); }
+      if (grounded && this.vy <= 0) {
+        this.rig.position.y = g;
+        this.vy = 0;
+      } else {
+        this.vy = Math.max(-12, this.vy - GRAVITY * dt);
+        let ny = y + this.vy * dt;
+        if (ny <= g) {
+          if (this.vy < 0) {
+            if (this.vy < -1.2) { this.onLand?.(-this.vy); if (!xr) this.bobV -= Math.min(1.2, -this.vy * 0.3); }
+            this.vy = 0;
+          }
+          ny = g;
+        }
+        this.rig.position.y = ny;
+      }
+    } else this.vy = 0;
+    this.jumpQueued = false;
+    // the camera's landing dip springs back
+    this.bobV += (-this.bob * 160 - this.bobV * 14) * dt;
+    this.bob = Math.max(-0.25, Math.min(0.1, this.bob + this.bobV * dt));
 
     // hover feedback
     for (const t of this.targets) t.userData.panel.setHover(null);

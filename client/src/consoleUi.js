@@ -170,17 +170,17 @@ export function drawConsole(ctx, P, g) {
     // pick the map before recording starts
     const mapId = g.state.mapId || 'studio';
     ctx.fillStyle = '#fff'; ctx.font = '800 20px Nunito, system-ui, sans-serif'; ctx.textAlign = 'left';
-    ctx.fillText(isHost ? '🗺 Pick the map:' : '🗺 Map (host picks):', 800, 326);
+    ctx.fillText(isHost ? '🗺 Pick the map:' : '🗺 Map (host picks):', 800, 300);
     MAPS.forEach((m, i) => {
       const on = m.id === mapId;
-      P.button(`map:${m.id}`, 800, 338 + i * 50, 200, 44, `${m.emoji} ${m.name}`, {
-        color: on ? '#ffd23f' : '#2b2546', text: on ? '#141024' : '#fff', font: '800 19px Nunito, system-ui, sans-serif',
+      P.button(`map:${m.id}`, 800, 310 + i * 37, 200, 33, `${m.emoji} ${m.name}`, {
+        color: on ? '#ffd23f' : '#2b2546', text: on ? '#141024' : '#fff', font: '800 18px Nunito, system-ui, sans-serif',
         selected: on, disabled: !isHost && !on, dimmed: 0.6,
       });
     });
     if (isHost) {
-      P.button('startShow', 800, 168, 200, 136, '🎙 START\nRECORDING', { color: '#ff2a45', text: '#fff', font: '800 28px Nunito, system-ui, sans-serif' });
-      P.button('newRound', 800, 500, 200, 56, '↩ Back to vote', { color: '#444', text: '#fff', font: '800 20px Nunito, system-ui, sans-serif' });
+      P.button('startShow', 800, 168, 200, 108, '🎙 START\nRECORDING', { color: '#ff2a45', text: '#fff', font: '800 28px Nunito, system-ui, sans-serif' });
+      P.button('newRound', 800, 506, 200, 52, '↩ Back to vote', { color: '#444', text: '#fff', font: '800 20px Nunito, system-ui, sans-serif' });
     } else {
       ctx.fillStyle = '#bbb'; ctx.font = '600 18px Nunito, system-ui, sans-serif';
       ['Every scene is 2 people.', 'Watch it, then record', 'along with the clip.'].forEach((l, i) => ctx.fillText(l, 800, 190 + i * 24));

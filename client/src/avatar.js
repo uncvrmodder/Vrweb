@@ -4,6 +4,7 @@
 // body. Duct tape seals the mouth shut whenever it's not their turn to talk.
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { textSprite } from './panel.js';
 import { NO_HAT } from '../../shared/looks.js';
 import { makePopcorn } from './popcorn.js';
@@ -24,9 +25,10 @@ const TOON_STEPS = (() => {
 })();
 const toon = (color, extra = {}) => new THREE.MeshToonMaterial({ color, gradientMap: TOON_STEPS, ...extra });
 const OUTLINE = new THREE.MeshBasicMaterial({ color: '#120c1c', side: THREE.BackSide });
+let curOutline = null; // the character being built uses its own (wobbly) outline
 /** Add a slightly larger black back-face copy of `mesh` as its outline. */
 function outline(mesh, sx = 1.07, sy = sx, sz = sx) {
-  const o = new THREE.Mesh(mesh.geometry, OUTLINE);
+  const o = new THREE.Mesh(mesh.geometry, curOutline || OUTLINE);
   o.scale.set(sx, sy, sz);
   mesh.add(o);
   return o;
@@ -43,6 +45,62 @@ function softShadow() {
   }
   return shadowTex;
 }
+// ---- the blobby, jelly body ----------------------------------------------------
+// The skin has a soft, mottled texture with little bumps (it's a blob, not
+// plastic), and the whole lower body is jelly: it trails behind when you move,
+// wobbles back when you stop, ripples gently, and squashes when you land.
+// The wobble is worked out in world space, so the body, belly, shirt and
+// outlines all bend together without cracks.
+let skinTex = null;
+function blobSkin() {
+  if (skinTex) return skinTex;
+  const W = 256, H = 256;
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#e9e9e9'; ctx.fillRect(0, 0, W, H);
+  const dot = (x, y, r, color) => { for (const dx of [-W, 0, W]) { ctx.fillStyle = color; ctx.beginPath(); ctx.arc(x + dx, y, r, 0, Math.PI * 2); ctx.fill(); } };
+  const soft = (x, y, r, a, light) => {
+    for (const dx of [-W, 0, W]) {
+      const g = ctx.createRadialGradient(x + dx, y, 0, x + dx, y, r);
+      g.addColorStop(0, light ? `rgba(255,255,255,${a})` : `rgba(0,0,0,${a})`); g.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = g; ctx.fillRect(x + dx - r, y - r, r * 2, r * 2);
+    }
+  };
+  for (let i = 0; i < 46; i++) soft(Math.random() * W, Math.random() * H, 14 + Math.random() * 34, 0.08 + Math.random() * 0.1, i % 2 === 0);
+  for (let i = 0; i < 260; i++) dot(Math.random() * W, Math.random() * H, 1.2 + Math.random() * 2.8, `rgba(0,0,0,${0.05 + Math.random() * 0.09})`);
+  for (let i = 0; i < 120; i++) dot(Math.random() * W, Math.random() * H, 0.8 + Math.random() * 1.6, 'rgba(255,255,255,0.35)');
+  skinTex = new THREE.CanvasTexture(c);
+  skinTex.colorSpace = THREE.SRGBColorSpace;
+  skinTex.wrapS = skinTex.wrapT = THREE.RepeatWrapping;
+  skinTex.repeat.set(2, 1);
+  skinTex.anisotropy = 4;
+  return skinTex;
+}
+const BLOB_GLSL = /* glsl */`
+{
+  vec4 blobW = modelMatrix * vec4(transformed, 1.0);
+  float depth = uBlobCenter.y - blobW.y; // how far below the eyes
+  // the head stays put, the belly swings most, the feet stay planted
+  float w = smoothstep(0.05, 0.8, depth) * (1.0 - smoothstep(1.0, 1.6, depth));
+  vec2 rd = blobW.xz - uBlobCenter.xz;
+  float rl = max(length(rd), 1e-4);
+  vec3 d = vec3(uBlobJig.x, 0.0, uBlobJig.z) * w;
+  d.xz += (rd / rl) * sin(uBlobTime * 5.5 + depth * 9.0 + atan(rd.y, rd.x) * 3.0) * uBlobWob * w;
+  transformed += inverse(mat3(modelMatrix)) * d;
+}`;
+/** Make a material wobble like jelly, driven by one character's uniforms. */
+function blobify(material, U) {
+  material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, U);
+    shader.vertexShader = 'uniform vec3 uBlobCenter;\nuniform vec3 uBlobJig;\nuniform float uBlobWob;\nuniform float uBlobTime;\n'
+      + shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>\n${BLOB_GLSL}`);
+  };
+  material.customProgramCacheKey = () => 'blob';
+  return material;
+}
+/** A blobby skin material in the player's colour. */
+const blobToon = (color, U, extra = {}) => blobify(toon(color, { map: blobSkin(), bumpMap: blobSkin(), bumpScale: 1.4, ...extra }), U);
+
 let bellyTex = null;
 function bellyMask() {
   if (!bellyTex) {
@@ -81,24 +139,23 @@ function loserShirt() {
 // Shared geometry/materials keep memory + draw setup low with 8 players.
 const G = {
   // lower body: open cylinder + rounded bottom, with the mouth's floor on top
-  bodyCyl: new THREE.CylinderGeometry(0.3, 0.3, 0.47, 32, 1, true),
-  bodyBottom: new THREE.SphereGeometry(0.3, 32, 12, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2),
+  bodyCyl: new THREE.CylinderGeometry(0.3, 0.335, 0.47, 32, 6, true), // a soft pear shape
+  bodyBottom: new THREE.SphereGeometry(0.335, 32, 12, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2).scale(1, 0.82, 1),
   // head: short open cylinder + dome, with the mouth's roof underneath
   headCyl: new THREE.CylinderGeometry(0.3, 0.3, 0.15, 32, 1, true),
   headTop: new THREE.SphereGeometry(0.3, 32, 14, 0, Math.PI * 2, 0, Math.PI / 2),
   mouthDisc: new THREE.CircleGeometry(0.295, 32),
-  belly: new THREE.CylinderGeometry(0.302, 0.302, 0.32, 16, 1, true, Math.PI - 0.62, 1.24),
+  belly: new THREE.CylinderGeometry(0.317, 0.34, 0.32, 16, 4, true, Math.PI - 0.62, 1.24),
   shine: new THREE.SphereGeometry(0.014, 8, 6),
   brow: new THREE.CapsuleGeometry(0.018, 0.075, 2, 8),
   shoe: new THREE.SphereGeometry(0.1, 14, 10),
-  thumb: new THREE.SphereGeometry(0.035, 8, 6),
   shadow: new THREE.CircleGeometry(0.45, 24),
   tongue: new THREE.SphereGeometry(0.12, 14, 8),
   tooth: new THREE.BoxGeometry(0.05, 0.05, 0.02),
   hinge: new THREE.CylinderGeometry(0.025, 0.025, 0.08, 8),
   leg: new THREE.CapsuleGeometry(0.075, 0.3, 4, 12),
-  arm: new THREE.CapsuleGeometry(0.06, 0.3, 4, 12),
-  hand: new THREE.SphereGeometry(0.075, 14, 10),
+  upperArm: new THREE.CapsuleGeometry(0.058, 0.2, 6, 14), // 0.316 long
+  foreArm: new THREE.CapsuleGeometry(0.05, 0.2, 6, 14), // 0.3 long
   eye: new THREE.SphereGeometry(0.1, 20, 14),
   pupil: new THREE.SphereGeometry(0.045, 10, 8),
   tape: new THREE.BoxGeometry(0.3, 0.07, 0.012),
@@ -113,7 +170,7 @@ const G = {
   halo: new THREE.TorusGeometry(0.16, 0.022, 8, 24),
   beak: new THREE.ConeGeometry(0.09, 0.2, 18),
   wattle: new THREE.SphereGeometry(0.05, 16, 12),
-  shirt: new THREE.CylinderGeometry(0.314, 0.322, 0.43, 32, 1, true),
+  shirt: new THREE.CylinderGeometry(0.318, 0.35, 0.43, 32, 4, true),
   collar: new THREE.TorusGeometry(0.31, 0.018, 6, 32),
   sleeve: new THREE.CylinderGeometry(0.082, 0.09, 0.15, 14, 1, true),
 };
@@ -141,8 +198,44 @@ const M = {
   star: toon('#ff4fd8', { emissive: '#3a0030' }),
   wattle: toon('#e8142c', { emissive: '#300008' }),
 };
+/**
+ * A chunky cartoon hand (left s = -1, right s = 1), made as one mesh: a soft
+ * palm, three fat fingers curling a little and a thumb. It points along +y
+ * from the wrist, with the palm facing -z.
+ */
+function handGeometry(s) {
+  const parts = [];
+  const palm = new THREE.SphereGeometry(0.058, 16, 12);
+  palm.scale(1.0, 1.08, 0.66);
+  palm.translate(0, 0.05, 0);
+  parts.push(palm);
+  [-1, 0, 1].forEach((i) => {
+    const f = new THREE.CapsuleGeometry(0.021, 0.052, 5, 10);
+    f.translate(0, 0.04, 0);
+    f.rotateX(-0.45 - Math.abs(i) * 0.1); // curl towards the palm
+    f.rotateZ(-i * 0.16); // spread a little
+    f.translate(i * 0.033, 0.088 - Math.abs(i) * 0.008, 0.004);
+    parts.push(f);
+  });
+  const thumb = new THREE.CapsuleGeometry(0.022, 0.04, 5, 10);
+  thumb.translate(0, 0.035, 0);
+  thumb.rotateX(-0.35);
+  thumb.rotateZ(s * 0.95); // out to the side (the inside of the hand)
+  thumb.translate(-s * 0.04, 0.035, -0.01);
+  parts.push(thumb);
+  // a little wrist stub, so the hand meets the arm smoothly
+  const wrist = new THREE.SphereGeometry(0.045, 12, 8);
+  wrist.scale(1, 0.8, 0.85);
+  parts.push(wrist);
+  const g = mergeGeometries(parts.map((p) => p.toNonIndexed()));
+  g.computeVertexNormals();
+  return g;
+}
+const HAND_GEO = [handGeometry(-1), handGeometry(1)];
+const ARM_UPPER = 0.25, ARM_FORE = 0.25; // shoulder to elbow, elbow to wrist
 const MOUTH_Y = -0.14; // where the head meets the body
 const BODY_BOTTOM = -0.61; // centre of the rounded bottom
+const BODY_FOOT = BODY_BOTTOM - 0.335 * 0.82; // the very bottom of the bean
 const MOUTH_OPEN = 0.6; // radians the head tips back at full volume
 // width/height scale of the whole bean per body shape (Classic, Tall, Round)
 const BODY_SCALE = [[1, 1], [0.84, 1.14], [1.22, 0.88]];
@@ -278,6 +371,16 @@ function starShape(r) {
   return s;
 }
 
+/** Stretch a capsule from point b (its +y end) to point a. */
+const _ld = new THREE.Vector3();
+function limb(mesh, a, b, nominal) {
+  _ld.subVectors(b, a);
+  const len = _ld.length() || 1e-4;
+  mesh.position.addVectors(a, b).multiplyScalar(0.5);
+  mesh.quaternion.setFromUnitVectors(UP, _ld.divideScalar(len));
+  mesh.scale.set(1, (len + 0.09) / nominal, 1);
+}
+
 export class Avatar {
   constructor(id, player, listener) {
     this.id = id;
@@ -317,6 +420,18 @@ export class Avatar {
     this.popcorn.visible = false;
     this.group.add(this.popcorn);
     this.t = Math.random() * 10;
+    // jelly body: its shader uniforms, and the springs that drive them
+    this.blobU = { uBlobCenter: { value: new THREE.Vector3() }, uBlobJig: { value: new THREE.Vector3() }, uBlobWob: { value: 0.004 }, uBlobTime: { value: 0 } };
+    this.jig = new THREE.Vector3(); // how far the belly trails behind
+    this.jigV = new THREE.Vector3();
+    this.squash = 0; // + stretch, - squash (landing)
+    this.squashV = 0;
+    this.wob = 0.004;
+    this.prev = null; // last frame's head position, for speed
+    this.vy = 0;
+    this.fallSpeed = 0;
+    this.restLeg = 0.7;
+    this.walkPhase = 0;
     this.applyLook(player);
   }
 
@@ -329,14 +444,18 @@ export class Avatar {
     // throw away the old look
     if (this.vis) {
       this.bean.remove(this.vis);
-      for (const m of [...this.legs, ...this.hands, ...this.shoes]) this.group.remove(m);
+      for (const m of [...this.legs, ...this.shoes, ...this.limbs.flatMap((l) => [l.upper, l.fore, l.hand])]) this.group.remove(m);
       this.ownMats.forEach((m) => m.dispose());
     }
-    const skin = toon(player.color);
-    const skinDark = toon(tint(player.color, 0.78));
-    const bellyMat = toon(new THREE.Color(player.color).lerp(new THREE.Color('#ffffff'), 0.25), { map: bellyMask(), alphaTest: 0.5 });
+    const U = this.blobU;
+    const skin = blobToon(player.color, U);
+    const skinDark = blobToon(tint(player.color, 0.82), U);
+    const bellyMat = blobify(toon(new THREE.Color(player.color).lerp(new THREE.Color('#ffffff'), 0.3), { alphaMap: bellyMask(), alphaTest: 0.5 }), U);
     const browMat = toon(tint(player.color, 0.35));
-    this.ownMats = [skin, skinDark, bellyMat, browMat];
+    curOutline = blobify(OUTLINE.clone(), U);
+    const lm = loserShirt();
+    const shirtMat = blobify(lm.shirt.clone(), U), shirtPlain = blobify(lm.plain.clone(), U);
+    this.ownMats = [skin, skinDark, bellyMat, browMat, curOutline, shirtMat, shirtPlain];
     this.ring.material.color.set(player.color);
     const add = (parent, geo, mat, x = 0, y = 0, z = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); parent.add(m); return m; };
 
@@ -345,6 +464,7 @@ export class Avatar {
     this.bean.add(vis);
     const shape = BODY_SCALE[player.body || 0] || BODY_SCALE[0];
     vis.scale.set(shape[0], shape[1], shape[0]);
+    this.shape = shape;
 
     // lower body; the mouth line (where the head meets the body) is at MOUTH_Y
     this.body = new THREE.Group(); // breathes (a gentle squash and stretch)
@@ -353,11 +473,10 @@ export class Avatar {
     outline(add(this.body, G.bodyBottom, skin, 0, BODY_BOTTOM, 0), 1.06);
     add(this.body, G.belly, bellyMat, 0, BODY_BOTTOM + 0.19, 0);
     // the Biggest Loser T-shirt (only shown on the round's loser)
-    const lm = loserShirt();
     this.shirtParts = [];
-    const shirt = add(this.body, G.shirt, lm.shirt, 0, MOUTH_Y - 0.035 - 0.215, 0);
+    const shirt = add(this.body, G.shirt, shirtMat, 0, MOUTH_Y - 0.035 - 0.215, 0);
     outline(shirt, 1.035, 1, 1.035);
-    const collar = add(this.body, G.collar, lm.plain, 0, MOUTH_Y - 0.035, 0);
+    const collar = add(this.body, G.collar, shirtPlain, 0, MOUTH_Y - 0.035, 0);
     collar.rotation.x = Math.PI / 2;
     this.shirtParts.push(shirt, collar);
     add(vis, G.mouthDisc, M.mouth, 0, MOUTH_Y - 0.005, 0).rotation.x = -Math.PI / 2;
@@ -421,6 +540,7 @@ export class Avatar {
     this.tape.visible = this.taped;
     vis.add(this.tape);
 
+    curOutline = null; // the head's bits don't wobble
     this.hat = makeHat(player.look, player.color);
     this.hat.position.y = 0.27;
     lid.add(this.hat);
@@ -537,28 +657,26 @@ export class Avatar {
       default:
     }
 
-    // arms end in little mittens with a thumb
-    const mitten = (parent, s, y) => {
-      const h = add(parent, G.hand, skin, 0, y, 0);
-      outline(h, 1.12);
-      add(h, G.thumb, skin, -s * 0.05, 0.03, -0.04);
-      return h;
-    };
-    this.arms = [-1, 1].map((s) => {
-      const a = new THREE.Mesh(G.arm, skinDark);
-      a.position.set(s * 0.34, -0.42, 0);
-      a.rotation.z = s * 0.35;
-      // the shoulder the arm swings from (the capsule's top end)
-      a.userData.shoulder = new THREE.Vector3(0, 0.21, 0).applyEuler(a.rotation).add(a.position);
-      outline(a, 1.14, 1.04, 1.14);
-      mitten(a, s, -0.22);
-      const sleeve = add(a, G.sleeve, loserShirt().plain, 0, 0.11, 0);
+    // arms: an upper arm and a forearm meeting at an elbow, ending in real
+    // hands. They're placed every frame (see placeArms), reaching for the VR
+    // hands, or hanging and swinging at the sides.
+    curOutline = this.ownMats[4];
+    this.limbs = [-1, 1].map((s, i) => {
+      const upper = new THREE.Mesh(G.upperArm, skinDark);
+      outline(upper, 1.13, 1.04, 1.13);
+      const sleeve = add(upper, G.sleeve, shirtPlain, 0, 0.07, 0);
+      sleeve.scale.set(1.0, 1.1, 1.0);
       outline(sleeve, 1.1, 1, 1.1);
       this.shirtParts.push(sleeve);
-      vis.add(a);
-      return a;
+      const fore = new THREE.Mesh(G.foreArm, skinDark);
+      outline(fore, 1.14, 1.04, 1.14);
+      const hand = new THREE.Mesh(HAND_GEO[i], skin);
+      outline(hand, 1.1);
+      this.group.add(upper, fore, hand);
+      return { s, upper, fore, hand, wrist: new THREE.Vector3(), elbow: new THREE.Vector3() };
     });
     this.legs = [-1, 1].map(() => { const l = new THREE.Mesh(G.leg, skinDark); outline(l, 1.14, 1.02, 1.14); this.group.add(l); return l; });
+    curOutline = null;
     // chunky cartoon sneakers
     this.shoes = [-1, 1].map(() => {
       const sh = new THREE.Group();
@@ -570,11 +688,10 @@ export class Avatar {
       this.group.add(sh);
       return sh;
     });
-    this.hands = [-1, 1].map((s) => { const g = new THREE.Group(); mitten(g, s, 0); g.visible = false; this.group.add(g); return g; });
     this.setLoser(this.loser);
     // the character casts a real shadow (its outlines don't)
-    for (const root of [vis, ...this.legs, ...this.shoes, ...this.hands]) {
-      root.traverse((o) => { if (o.isMesh && o.material !== OUTLINE && o.material.isMeshToonMaterial) o.castShadow = true; });
+    for (const root of [vis, ...this.legs, ...this.shoes, ...this.limbs.flatMap((l) => [l.upper, l.fore, l.hand])]) {
+      root.traverse((o) => { if (o.isMesh && o.material.isMeshToonMaterial) o.castShadow = true; });
     }
   }
 
@@ -601,6 +718,7 @@ export class Avatar {
   setTaped(taped) { this.taped = taped; }
 
   tick(dt) {
+    dt = Math.min(dt, 0.05);
     this.t += dt;
     const k = 1 - Math.exp(-dt * 14);
     const c = this.cur, t = this.target;
@@ -613,15 +731,60 @@ export class Avatar {
     // what they're standing on: the floor, or the stage, a step, a turntable…
     const floor = this.seated ? 0 : floorUnder(c.x, c.z, c.y - 0.75);
     const headY = this.noLegs ? Math.max(floor + 0.95, c.y) : Math.max(floor + 1.0, c.y); // gorillas sit low
-    this.bean.position.set(c.x, headY, c.z);
+
+    // ---- jelly: how fast the head is going, and the springs that follow it ----
+    const vel = tmp.set(0, 0, 0);
+    if (this.prev && dt > 0) vel.set((c.x - this.prev.x) / dt, (headY - this.prev.y) / dt, (c.z - this.prev.z) / dt);
+    if (vel.lengthSq() > 400) vel.set(0, 0, 0); // a teleport, not a run
+    this.prev = { x: c.x, y: headY, z: c.z };
+    this.vy += (vel.y - this.vy) * Math.min(1, dt * 20);
+    // landing: falling fast, then suddenly not
+    if (this.vy < -1.2) this.fallSpeed = Math.min(this.fallSpeed, this.vy);
+    else if (this.vy > -0.4 && this.fallSpeed < -1.2) {
+      const hit = Math.min(5, -this.fallSpeed);
+      this.squashV -= hit * 1.15;
+      this.jigV.y = 0;
+      this.wob = Math.min(0.03, this.wob + hit * 0.006);
+      this.fallSpeed = 0;
+    }
+    const airborne = !this.seated && headY - floor > this.restLeg + 0.9 + 0.1;
+    // squash and stretch: a bouncy spring, stretched a little while flying up
+    const sqTarget = airborne ? THREE.MathUtils.clamp(this.vy * 0.035, -0.06, 0.12) : 0;
+    this.squashV += ((sqTarget - this.squash) * 190 - this.squashV * 8.5) * dt;
+    this.squash = THREE.MathUtils.clamp(this.squash + this.squashV * dt, -0.32, 0.25);
+    // the belly trails behind as you move, then wobbles back when you stop
+    const speed = Math.hypot(vel.x, vel.z);
+    const jt = tmp2.set(-vel.x * 0.045, 0, -vel.z * 0.045);
+    if (jt.length() > 0.14) jt.setLength(0.14);
+    this.jigV.x += ((jt.x - this.jig.x) * 70 - this.jigV.x * 6) * dt;
+    this.jigV.z += ((jt.z - this.jig.z) * 70 - this.jigV.z * 6) * dt;
+    this.jig.addScaledVector(this.jigV, dt);
+    this.wob += (0.004 + Math.min(0.016, speed * 0.006) - this.wob) * Math.min(1, dt * 2.5);
+    const U = this.blobU;
+    U.uBlobCenter.value.set(c.x, headY, c.z);
+    U.uBlobJig.value.copy(this.jig);
+    U.uBlobWob.value = this.wob;
+    U.uBlobTime.value = this.t;
+
+    // squash keeps the bottom of the bean where it was (the head comes down to meet it)
+    const sh = this.shape || BODY_SCALE[0];
+    const sq = this.squash;
+    this.vis.scale.set(sh[0] * (1 - sq * 0.55), sh[1] * (1 + sq), sh[0] * (1 - sq * 0.55));
+    const beanY = headY + -BODY_FOOT * sh[1] * sq;
+    this.bean.position.set(c.x, beanY, c.z);
     // sitting, you can only twist so far round in the seat (seats face the screen, yaw 0)
     const yaw = this.seated ? THREE.MathUtils.clamp(Math.atan2(Math.sin(c.yaw), Math.cos(c.yaw)), -1.1, 1.1) : c.yaw;
     this.bean.rotation.set(0, yaw, 0);
 
-    // legs reach from the bean to the floor
-    const hip = headY - 0.9;
-    const legLen = Math.max(0.1, hip - floor);
+    // legs reach from the bean to the floor, or dangle when you're in the air
+    const hip = beanY - 0.9 * (1 + sq * 0.5);
+    const reach = Math.max(0.1, hip - floor);
+    if (!airborne && !this.seated) this.restLeg += (reach - this.restLeg) * Math.min(1, dt * (reach < this.restLeg ? 8 : 0.6));
+    const legLen = Math.min(reach, this.restLeg + 0.04);
+    const footY = hip - legLen;
+    if (speed > 0.3 && !airborne) this.walkPhase += dt * speed * 4.2;
     const s = new THREE.Vector3(Math.cos(c.yaw), 0, -Math.sin(c.yaw));
+    const fwd = new THREE.Vector3(-Math.sin(c.yaw), 0, -Math.cos(c.yaw));
     this.legs.forEach((l, i) => {
       l.visible = !this.noLegs;
       const side = i ? 1 : -1;
@@ -639,58 +802,43 @@ export class Avatar {
         shoe.rotation.y = 0;
         return;
       }
-      l.quaternion.identity();
-      l.position.set(c.x + s.x * side * 0.13, floor + legLen / 2 + 0.04, c.z + s.z * side * 0.13);
-      l.scale.set(1, Math.max(0.1, legLen - 0.04) / 0.45, 1);
-      shoe.position.set(c.x + s.x * side * 0.13, floor, c.z + s.z * side * 0.13);
-      shoe.rotation.y = c.yaw;
+      // a little stride when walking; feet tuck up a bit in the air
+      const stride = airborne ? 0 : Math.sin(this.walkPhase + i * Math.PI) * Math.min(0.12, speed * 0.05);
+      const lift = airborne ? 0.06 : Math.max(0, Math.cos(this.walkPhase + i * Math.PI)) * Math.min(0.06, speed * 0.025);
+      tmp.set(c.x + s.x * side * 0.13 + this.jig.x * 0.6, hip + 0.04, c.z + s.z * side * 0.13 + this.jig.z * 0.6); // hip (it moves with the belly)
+      tmp2.set(c.x + s.x * side * 0.13 + fwd.x * stride, footY + lift, c.z + s.z * side * 0.13 + fwd.z * stride); // ankle
+      const len = tmp.distanceTo(tmp2);
+      l.position.copy(tmp).add(tmp2).multiplyScalar(0.5);
+      l.quaternion.setFromUnitVectors(UP, tmp.sub(tmp2).normalize());
+      l.scale.set(1, Math.max(0.1, len) / 0.45, 1);
+      shoe.position.set(tmp2.x, footY + lift, tmp2.z);
+      shoe.rotation.set(-stride * 1.2, c.yaw, 0, 'YXZ');
     });
     this.ring.position.set(c.x, floor + 0.03, c.z);
     this.shadow.position.set(c.x, floor + 0.014, c.z);
-    this.shadow.scale.setScalar(Math.max(0.6, 1.2 - (headY - floor - 1.6) * 0.3));
+    this.shadow.scale.setScalar(Math.max(0.45, 1.2 - (headY - floor - 1.6) * 0.45) * (1 - sq * 0.4));
     if (this.label) this.label.position.set(c.x, headY + 0.72, c.z);
     if (this.hat.userData.spin) this.hat.userData.spin.rotation.y += dt * 12;
 
     // breathing, and blinking every few seconds
-    this.body.scale.set(1 - Math.sin(this.t * 2.2) * 0.008, 1 + Math.sin(this.t * 2.2) * 0.015, 1 - Math.sin(this.t * 2.2) * 0.008);
+    this.body.scale.set(1 - Math.sin(this.t * 2.2) * 0.012, 1 + Math.sin(this.t * 2.2) * 0.02, 1 - Math.sin(this.t * 2.2) * 0.012);
     this.blinkAt -= dt;
     const blinking = this.blinkAt < 0.12 && this.blinkAt > 0;
     if (this.blinkAt <= 0) this.blinkAt = 2.5 + Math.random() * 3.5;
     this.eyeMeshes.forEach((e) => { e.scale.y = e.userData.size * (blinking ? 0.12 : 1); });
-    // googly pupils wobble
+    // googly pupils wobble (more after a bump)
     this.pupils.forEach((p, i) => {
-      p.position.x = Math.sin(this.t * 7 + i * 2) * 0.012;
-      p.position.y = (p.userData.baseY || 0) + Math.cos(this.t * 5 + i) * 0.012 + c.pitch * 0.03;
+      p.position.x = Math.sin(this.t * 7 + i * 2) * 0.012 + this.jig.x * 0.05;
+      p.position.y = (p.userData.baseY || 0) + Math.cos(this.t * 5 + i) * 0.012 + c.pitch * 0.03 - this.squash * 0.08;
     });
 
-    // VR hands replace the hanging arms
-    this.hands.forEach((h, i) => {
-      if (this.handsData) {
-        h.visible = true;
-        tmp.fromArray(this.handsData[i]);
-        h.position.lerp(tmp, k);
-      } else h.visible = false;
-    });
-    this.arms.forEach((a, i) => {
-      a.visible = !this.handsData;
-      const s = i ? 1 : -1;
-      let rx = Math.sin(this.t * 2 + i * Math.PI) * 0.08, rz = s * 0.35;
-      if (this.hasPopcorn && !this.popcornGone) {
-        // both mittens on the bucket; the left one dips in for a handful now and then
-        const p = ((this.t + this.id.length) % 4.5) / 4.5;
-        const dip = p < 0.3 ? Math.sin((p / 0.3) * Math.PI) : 0;
-        rx = i ? 1.0 : 0.95 + dip * 0.55;
-        rz = i ? -0.05 : 0.1 + dip * 0.25;
-      }
-      a.rotation.set(rx, 0, rz);
-      if (a.userData.shoulder) a.position.copy(tmp.set(0, -0.21, 0).applyEuler(a.rotation).add(a.userData.shoulder));
-    });
     // the popcorn bucket: on your lap, or in your right hand in VR
     const holding = this.hasPopcorn && !this.popcornGone; // (gone once they've thrown it)
     this.popcorn.visible = holding;
     if (holding) {
       if (this.handsData) {
-        this.popcorn.position.copy(this.hands[1].position).y -= 0.2;
+        tmp.fromArray(this.handsData[1]);
+        this.popcorn.position.copy(tmp).y -= 0.2;
         this.popcorn.rotation.set(0, c.yaw, 0);
       } else {
         const sx = this.vis?.scale.x || 1;
@@ -699,6 +847,7 @@ export class Avatar {
         this.popcorn.rotation.set(0, yaw, 0);
       }
     }
+    this.placeArms(dt, k, beanY, yaw, speed, airborne, holding);
 
     // voice level -> mouth + ring
     let level = 0;
@@ -722,6 +871,66 @@ export class Avatar {
     this.ring.scale.setScalar(1 + this.level * 0.3);
     // a little "mmph" wiggle when taped
     this.tape.rotation.z = this.taped ? Math.sin(this.t * 3) * 0.04 : 0;
+  }
+
+  /**
+   * Arms: find where each hand should be (the VR controller, the popcorn
+   * bucket, or hanging and swinging at your side), then bend the arm at the
+   * elbow to reach it. A stretch too far just makes the arm a bit longer:
+   * it's a cartoon.
+   */
+  placeArms(dt, k, beanY, yaw, speed, airborne, holding) {
+    const sh = this.shape || BODY_SCALE[0];
+    const side = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
+    const fwd = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
+    const down = new THREE.Vector3(0, -1, 0);
+    const shoulder = new THREE.Vector3(), target = new THREE.Vector3(), dir = new THREE.Vector3(), pole = new THREE.Vector3();
+    this.limbs.forEach((L, i) => {
+      const s = L.s;
+      // the shoulder sits on the side of the body, and moves with the jelly
+      shoulder.copy(this.bean.position).addScaledVector(side, s * 0.3 * sh[0] * (1 - this.squash * 0.55)).addScaledVector(down, 0.34 * sh[1] * (1 + this.squash));
+      shoulder.addScaledVector(this.jig, 0.3);
+      if (this.handsData) target.fromArray(this.handsData[i]);
+      else if (holding) {
+        // both hands on the bucket; the left one dips in for a handful now and then
+        target.copy(this.popcorn.position).addScaledVector(side, s * 0.15).y += 0.18;
+        if (!i) { const p = ((this.t + this.id.length) % 4.5) / 4.5; const dip = p < 0.3 ? Math.sin((p / 0.3) * Math.PI) : 0; target.y += dip * 0.12; target.addScaledVector(side, dip * 0.1); }
+      } else {
+        // hanging at your side, swinging as you walk, flung up in the air
+        const swing = Math.sin(this.walkPhase + (i ? 0 : Math.PI)) * Math.min(0.2, speed * 0.08) + Math.sin(this.t * 2 + i * Math.PI) * 0.02;
+        target.copy(shoulder).addScaledVector(side, s * (0.12 + (airborne ? 0.2 : 0))).addScaledVector(fwd, swing);
+        target.y += airborne ? -0.18 : -0.46;
+      }
+      L.wrist.lerp(target, L.ready ? Math.min(1, k * 1.6) : 1);
+      L.ready = true;
+      // the wrist stops a hand's length short of where the hand is
+      dir.subVectors(L.wrist, shoulder);
+      let d = dir.length() || 1e-4;
+      dir.divideScalar(d);
+      const wrist = tmp.copy(L.wrist).addScaledVector(dir, -0.04);
+      d = Math.max(0.05, d - 0.04);
+      // bend: elbows point down, out and back
+      const reach = ARM_UPPER + ARM_FORE;
+      const scale = Math.max(1, d / (reach * 0.98)); // stretch rather than come apart
+      const a = ARM_UPPER * scale, b = ARM_FORE * scale;
+      const along = (a * a - b * b + d * d) / (2 * d);
+      const h = Math.sqrt(Math.max(0, a * a - along * along));
+      pole.copy(down).addScaledVector(side, s * 0.7).addScaledVector(fwd, -0.5);
+      pole.addScaledVector(dir, -pole.dot(dir)).normalize();
+      L.elbow.copy(shoulder).addScaledVector(dir, along).addScaledVector(pole, h);
+      limb(L.upper, L.elbow, shoulder, 0.316);
+      limb(L.fore, wrist, L.elbow, 0.3);
+      // the hand points on along the forearm, palm turned in towards the body
+      const y = tmp2.subVectors(wrist, L.elbow).normalize();
+      const z = new THREE.Vector3().copy(side).multiplyScalar(s);
+      z.addScaledVector(y, -z.dot(y));
+      if (z.lengthSq() < 1e-4) z.copy(fwd);
+      z.normalize();
+      const x = new THREE.Vector3().crossVectors(y, z);
+      L.hand.matrix.makeBasis(x, y, z);
+      L.hand.quaternion.setFromRotationMatrix(L.hand.matrix);
+      L.hand.position.copy(wrist);
+    });
   }
 
   attachVoice(stream) {

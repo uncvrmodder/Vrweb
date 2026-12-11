@@ -7,7 +7,7 @@ import { CLIPS, PUBLIC_CLIP_IDS, getClip, rolesOf, roleKeys, MAX_PLAYERS, PLAYER
 export const roomsByCode = new Map();
 
 const RANDOM = 'random'; // the 🎲 Random vote
-const MAP_IDS = ['studio', 'rooftop', 'beach']; // see client/src/studio.js
+const MAP_IDS = ['studio', 'rooftop', 'beach', 'snow', 'space']; // see client/src/studio.js
 const CODE_LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ'; // no I / O
 const MAX_RECORDING_BYTES = 8 * 1024 * 1024;
 

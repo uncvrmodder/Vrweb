@@ -272,4 +272,30 @@ function crunch(rate, ctx) {
   });
 }
 
-const SOUNDS = { lightsOff: breaker(false), lightsOn: breaker(true), crunch };
+/** A springy "boing" for a jump: a quick upward pitch sweep with a wobble. */
+function boing(rate, ctx) {
+  return makeBuffer(ctx, rate, 0.32, (d, r, n) => {
+    let ph = 0;
+    for (let i = 0; i < n; i++) {
+      const t = i / r;
+      const f = 180 + 520 * (1 - Math.exp(-t / 0.08)) + Math.sin(t * 2 * Math.PI * 26) * 30 * Math.exp(-t / 0.15);
+      ph += (2 * Math.PI * f) / r;
+      d[i] = (Math.sin(ph) + 0.25 * Math.sin(ph * 2)) * Math.min(1, t / 0.005) * Math.exp(-t / 0.09);
+    }
+  });
+}
+/** A soft, squishy landing: a low thud with a wet little wobble. */
+function squish(rate, ctx) {
+  return makeBuffer(ctx, rate, 0.3, (d, r, n) => {
+    let ph = 0, lp = 0;
+    for (let i = 0; i < n; i++) {
+      const t = i / r;
+      const f = 140 - 70 * Math.min(1, t / 0.12) + Math.sin(t * 2 * Math.PI * 18) * 25;
+      ph += (2 * Math.PI * f) / r;
+      lp += ((Math.random() * 2 - 1) - lp) * 0.05;
+      d[i] = (Math.sin(ph) * 0.9 + lp * 2.5 * Math.exp(-t / 0.03)) * Math.exp(-t / 0.08);
+    }
+  });
+}
+
+const SOUNDS = { lightsOff: breaker(false), lightsOn: breaker(true), crunch, boing, squish };

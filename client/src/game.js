@@ -291,6 +291,8 @@ export class Game {
     this.handVel = new Map(); // VR controller -> { prev, v } for throwing
     this.controls.onEmptyClick = () => this.munch();
     this.controls.onSqueeze = (c, down) => this.squeeze(c, down);
+    this.controls.onJump = () => this.audio.sfx(this.audio.sound('boing'), 0.25);
+    this.controls.onLand = (v) => this.audio.sfx(this.audio.sound('squish'), Math.min(0.5, v * 0.1));
     this.controls.onSeatedMove = () => {
       const now = performance.now();
       if (now - (this.seatToastAt || 0) < 5000) return;

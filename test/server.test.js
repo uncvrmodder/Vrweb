@@ -208,6 +208,9 @@ test('dressing room looks and the host’s map pick sync to everyone', async () 
   host.send('chooseMap', { mapId: 'nowhere' });
   host.send('chooseMap', { mapId: 'rooftop' });
   await until(() => guest.state.mapId === 'rooftop');
+  for (const id of ['snow', 'space']) { host.send('chooseMap', { mapId: id }); await until(() => guest.state.mapId === id); }
+  host.send('chooseMap', { mapId: 'rooftop' });
+  await until(() => guest.state.mapId === 'rooftop');
   await host.leave(); await guest.leave();
 });
 

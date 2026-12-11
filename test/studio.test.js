@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { clampToStudio, solidAt, groundAt, makeDimmer, ROOM, MAPS, SEATS } from '../client/src/studio.js';
 
-test('three maps to pick from', () => {
-  assert.deepEqual(MAPS.map((m) => m.id), ['studio', 'rooftop', 'beach']);
+test('five maps to pick from', () => {
+  assert.deepEqual(MAPS.map((m) => m.id), ['studio', 'rooftop', 'beach', 'snow', 'space']);
 });
 
 test('the dressing room is reached through its door only', () => {
@@ -32,7 +32,9 @@ test('you bump into furniture and step up onto low things', () => {
   // the side steps take you up: floor -> step -> stage
   assert.equal(groundAt(6.5, -4.55, 0), 0.25);
   assert.equal(groundAt(6.5, -5.2, 0.25), 0.5);
-  assert.equal(groundAt(0, -6, 0), 0, 'no jumping straight up onto the stage');
+  assert.equal(groundAt(0, -6, 0), 0, 'no stepping straight up onto the stage');
+  // ...but with a jump (feet 0.3 m up) you land on it
+  assert.equal(groundAt(0, -6, 0.3), 0.5);
   // up on the stage you walk around freely
   assert.deepEqual(clampToStudio(0, -6, 0.5), [0, -6]);
   // Gorilla Tag hands can grab a seat back
