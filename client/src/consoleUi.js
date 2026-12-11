@@ -3,7 +3,7 @@
 import { roundRect, fitText } from './panel.js';
 import { roleKeys, voiceLabel } from '../../shared/clip.js';
 import { verdict } from './score.js';
-import { LOOK_COLORS, HATS, HAT_ORDER, EYES, BODIES, EXTRAS } from '../../shared/looks.js';
+import { LOOK_COLORS, HATS, HAT_ORDER, EYES, BODIES, EXTRAS, SKINS, BACKS } from '../../shared/looks.js';
 import { MAPS } from './studio.js';
 
 export const REACTIONS = ['😂', '👏', '😮', '🔥'];
@@ -315,34 +315,36 @@ export function drawDressing(ctx, P, g) {
   ctx.fillText('👕 DRESSING ROOM · make your character', 24, 33);
   const me = g.me;
   if (!me) return;
-  const label = (text, y) => {
-    ctx.fillStyle = '#ffd23f'; ctx.font = '800 24px Nunito, system-ui, sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-    ctx.fillText(text, 24, y);
+  const label = (text, y, x = 24) => {
+    ctx.fillStyle = '#ffd23f'; ctx.font = '800 22px Nunito, system-ui, sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    ctx.fillText(text, x, y);
   };
-  // a row (or two) of choices; `order` lists which option goes where
-  const H = 42;
-  const row = (name, y, options, field, current, perRow, order = options.map((_, i) => i)) => {
-    label(name, y + H / 2);
-    const w = Math.floor((1012 - 150) / perRow) - 4;
-    order.forEach((i, k) => P.button(`cust:${field}:${i}`, 150 + (k % perRow) * (w + 4), y + Math.floor(k / perRow) * (H + 6), w, H, options[i], {
+  // a row (or two) of choices from x0 to x1; `order` lists which option goes where
+  const H = 34;
+  const row = (name, y, options, field, current, perRow, { order = options.map((_, i) => i), x0 = 150, x1 = 1012, lx = 24 } = {}) => {
+    label(name, y + H / 2, lx);
+    const w = Math.floor((x1 - x0) / perRow) - 4;
+    order.forEach((i, k) => P.button(`cust:${field}:${i}`, x0 + (k % perRow) * (w + 4), y + Math.floor(k / perRow) * (H + 4), w, H, options[i], {
       color: i === current ? '#ffd23f' : '#2b2546', text: i === current ? '#141024' : '#fff',
-      font: '800 19px Nunito, system-ui, sans-serif', selected: i === current,
+      font: '800 17px Nunito, system-ui, sans-serif', selected: i === current,
     }));
   };
   // colours
-  label('Colour', 99);
+  label('Colour', 94);
   LOOK_COLORS.forEach((c, i) => {
     const on = c === me.color;
-    P.button(`cust:color:${c}`, 150 + i * 54, 78, 48, 42, on ? '✓' : '', { color: c, text: c === '#f5f5f5' || c === '#ffd23f' || c === '#b6ff3b' ? '#141024' : '#fff', font: '800 26px Nunito, system-ui, sans-serif', selected: on });
+    P.button(`cust:color:${c}`, 150 + i * 54, 74, 48, 40, on ? '✓' : '', { color: c, text: c === '#f5f5f5' || c === '#ffd23f' || c === '#b6ff3b' ? '#141024' : '#fff', font: '800 24px Nunito, system-ui, sans-serif', selected: on });
   });
-  row('Hat', 130, HATS, 'look', me.look, Math.ceil(HATS.length / 2), HAT_ORDER);
-  row('Eyes', 232, EYES, 'eyes', me.eyes, 6);
-  row('Body', 282, BODIES, 'body', me.body, 6);
-  row('Extra', 334, EXTRAS, 'extra', me.extra, Math.ceil(EXTRAS.length / 2));
-  P.button('cust:random', 150, 444, 280, 64, '🎲 Surprise me', { color: '#c18cff', text: '#141024', font: '800 28px Nunito, system-ui, sans-serif' });
+  row('Hat', 122, HATS, 'look', me.look, Math.ceil(HATS.length / 2), { order: HAT_ORDER });
+  row('Eyes', 200, EYES, 'eyes', me.eyes, 4, { x1: 560 });
+  row('Body', 200, BODIES, 'body', me.body, 3, { x0: 650, lx: 578 });
+  row('Extra', 240, EXTRAS, 'extra', me.extra, Math.ceil(EXTRAS.length / 2));
+  row('Pattern', 318, SKINS, 'skin', me.skin || 0, SKINS.length);
+  row('Back', 358, BACKS, 'back', me.back || 0, Math.ceil(BACKS.length / 2));
+  P.button('cust:random', 150, 444, 280, 60, '🎲 Surprise me', { color: '#c18cff', text: '#141024', font: '800 28px Nunito, system-ui, sans-serif' });
   ctx.fillStyle = '#bbb'; ctx.font = '600 22px Nunito, system-ui, sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-  ctx.fillText('Everyone sees your new look right away.', 460, 462);
-  ctx.fillText('← Preview on the left · saved for next time.', 460, 492);
+  ctx.fillText('Everyone sees your new look right away.', 460, 460);
+  ctx.fillText('← Preview on the left · saved for next time.', 460, 490);
   ctx.fillStyle = '#777'; ctx.font = '600 18px Nunito, system-ui, sans-serif';
   ctx.fillText('Head back through the door to rejoin the show.', 150, 546);
 }

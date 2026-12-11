@@ -68,6 +68,7 @@ export class DubRoom extends Room {
       const look = cleanLook(m);
       if (look.color) p.color = look.color;
       p.look = look.look; p.eyes = look.eyes; p.body = look.body; p.extra = look.extra;
+      p.skin = look.skin; p.back = look.back;
     });
 
     // The host picks the map (in the lobby, or while casting before recording starts).

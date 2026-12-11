@@ -7,6 +7,8 @@ export const Player = schema({
   eyes: t.uint8().default(0), // eye style
   body: t.uint8().default(0), // body shape
   extra: t.uint8().default(0), // accessory
+  skin: t.uint8().default(0), // pattern on the skin
+  back: t.uint8().default(0), // worn on the back
   submitted: t.boolean().default(false), // has kept a take for every role this round
   booth: t.string().default(''), // role key being recorded right now ('' = not recording)
   vote: t.string().default(''), // clip id this player voted for in the lobby ('' = no vote yet)

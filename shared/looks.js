@@ -15,6 +15,9 @@ export const EYES = ['Googly', 'Big', 'Sleepy', 'Mixed'];
 export const BODIES = ['Classic', 'Tall', 'Round'];
 export const EXTRAS = ['None', 'Shades', 'Mustache', 'Bow tie', 'Blush', 'Halo', 'Chicken',
   'Clown nose', 'Monocle', 'Scarf', 'Eye patch', 'Star specs'];
+// patterns painted on the blob's skin, and things worn on its back
+export const SKINS = ['Plain', 'Spots', 'Stripes', 'Cow', 'Galaxy', 'Hearts', 'Slime', 'Tiger'];
+export const BACKS = ['Nothing', 'Angel wings', 'Bat wings', 'Fairy wings', 'Cape', 'Jetpack', 'Dino spikes', 'Backpack', 'Tail', 'Turtle shell'];
 
 const pick = (v, n, fallback = 0) => (Number.isInteger(v) && v >= 0 && v < n ? v : fallback);
 
@@ -26,11 +29,13 @@ export function cleanLook(m = {}) {
     eyes: pick(m.eyes, EYES.length),
     body: pick(m.body, BODIES.length),
     extra: pick(m.extra, EXTRAS.length),
+    skin: pick(m.skin, SKINS.length),
+    back: pick(m.back, BACKS.length),
   };
 }
 
 /** A random look, for the "Surprise me" button. */
 export function randomLook() {
   const r = (n) => Math.floor(Math.random() * n);
-  return { color: LOOK_COLORS[r(LOOK_COLORS.length)], look: r(HATS.length), eyes: r(EYES.length), body: r(BODIES.length), extra: r(EXTRAS.length) };
+  return { color: LOOK_COLORS[r(LOOK_COLORS.length)], look: r(HATS.length), eyes: r(EYES.length), body: r(BODIES.length), extra: r(EXTRAS.length), skin: r(SKINS.length), back: r(BACKS.length) };
 }

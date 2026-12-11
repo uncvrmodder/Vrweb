@@ -371,6 +371,289 @@ function starShape(r) {
   return s;
 }
 
+// ---- skin patterns ---------------------------------------------------------------
+// Painted in the player's own colour (so the material itself stays white),
+// with the blob's mottling and speckles laid over the top.
+const patternCache = new Map();
+function patternTexture(kind, color) {
+  const key = `${kind}|${color}`;
+  if (patternCache.has(key)) return patternCache.get(key);
+  const W = 256, H = 256;
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const ctx = c.getContext('2d');
+  const base = new THREE.Color(color);
+  const css = (col) => `#${col.getHexString()}`;
+  const light = css(base.clone().lerp(new THREE.Color('#ffffff'), 0.55));
+  const dark = css(base.clone().multiplyScalar(0.45));
+  const wrapDraw = (fn) => { for (const dx of [-W, 0, W]) { ctx.save(); ctx.translate(dx, 0); fn(); ctx.restore(); } };
+  const blobShape = (x, y, r) => { ctx.beginPath(); for (let i = 0; i <= 12; i++) { const a = (i / 12) * Math.PI * 2, rr = r * (0.75 + 0.35 * Math.sin(i * 2.7 + x)); ctx.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr * 0.8); } ctx.fill(); };
+  ctx.fillStyle = css(base); ctx.fillRect(0, 0, W, H);
+  switch (kind) {
+    case 1: // spots
+      for (let i = 0; i < 22; i++) { const x = Math.random() * W, y = Math.random() * H, r = 7 + Math.random() * 14; wrapDraw(() => { ctx.fillStyle = light; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); }); }
+      break;
+    case 2: // wavy stripes round the body
+      ctx.fillStyle = dark;
+      for (let y = 10; y < H; y += 42) { ctx.beginPath(); ctx.moveTo(0, y); for (let x = 0; x <= W; x += 8) ctx.lineTo(x, y + Math.sin((x / W) * Math.PI * 4) * 5); for (let x = W; x >= 0; x -= 8) ctx.lineTo(x, y + 16 + Math.sin((x / W) * Math.PI * 4) * 5); ctx.fill(); }
+      break;
+    case 3: // cow: white with patches of a dark version of your colour
+      ctx.fillStyle = '#f6f4ef'; ctx.fillRect(0, 0, W, H);
+      for (let i = 0; i < 9; i++) { const x = Math.random() * W, y = Math.random() * H, r = 18 + Math.random() * 22; wrapDraw(() => { ctx.fillStyle = css(base.clone().multiplyScalar(0.35)); blobShape(x, y, r); }); }
+      break;
+    case 4: { // galaxy: deep space tinted your colour, nebula clouds, stars
+      const g = ctx.createLinearGradient(0, 0, 0, H);
+      g.addColorStop(0, '#0a0620'); g.addColorStop(0.5, css(base.clone().multiplyScalar(0.35))); g.addColorStop(1, '#0a0620');
+      ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+      for (let i = 0; i < 18; i++) {
+        const x = Math.random() * W, y = Math.random() * H, r = 20 + Math.random() * 40;
+        const col = i % 3 ? css(base) : '#ff7ad9';
+        wrapDraw(() => { const rg = ctx.createRadialGradient(x, y, 0, x, y, r); rg.addColorStop(0, col + '88'); rg.addColorStop(1, col + '00'); ctx.fillStyle = rg; ctx.fillRect(x - r, y - r, r * 2, r * 2); });
+      }
+      for (let i = 0; i < 160; i++) { ctx.fillStyle = `rgba(255,255,255,${0.4 + Math.random() * 0.6})`; ctx.fillRect(Math.random() * W, Math.random() * H, Math.random() < 0.1 ? 3 : 1.5, Math.random() < 0.1 ? 3 : 1.5); }
+      break;
+    }
+    case 5: // little hearts
+      for (let i = 0; i < 20; i++) {
+        const x = (i % 4) * 64 + (Math.floor(i / 4) % 2) * 32 + 16, y = Math.floor(i / 4) * 52 + 24, r = 13;
+        ctx.fillStyle = i % 2 ? light : '#ff5d8f';
+        ctx.beginPath(); ctx.moveTo(x, y + r * 1.2); ctx.bezierCurveTo(x - r * 1.6, y, x - r * 0.9, y - r * 1.2, x, y - r * 0.3); ctx.bezierCurveTo(x + r * 0.9, y - r * 1.2, x + r * 1.6, y, x, y + r * 1.2); ctx.fill();
+      }
+      break;
+    case 6: // slime: glossy, with bubbles and drips
+      for (let i = 0; i < 30; i++) { const x = Math.random() * W, y = Math.random() * H, r = 3 + Math.random() * 9; wrapDraw(() => { ctx.strokeStyle = 'rgba(255,255,255,0.55)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.stroke(); ctx.fillStyle = 'rgba(255,255,255,0.4)'; ctx.beginPath(); ctx.arc(x - r * 0.35, y - r * 0.35, r * 0.25, 0, Math.PI * 2); ctx.fill(); }); }
+      ctx.fillStyle = css(base.clone().lerp(new THREE.Color('#ffffff'), 0.3));
+      for (let x = 6; x < W; x += 22) { const len = 20 + Math.random() * 60; ctx.fillRect(x, 0, 9, len); ctx.beginPath(); ctx.arc(x + 4.5, len, 6, 0, Math.PI * 2); ctx.fill(); }
+      break;
+    case 7: // tiger stripes
+      ctx.fillStyle = '#1a120c';
+      for (let i = 0; i < 14; i++) {
+        const x = (i / 14) * W + Math.random() * 6, y = Math.random() * H, len = 50 + Math.random() * 60, w = 6 + Math.random() * 6;
+        wrapDraw(() => { ctx.beginPath(); ctx.moveTo(x, y - len / 2); ctx.quadraticCurveTo(x + w * 2, y, x, y + len / 2); ctx.quadraticCurveTo(x + w * 0.6, y, x, y - len / 2); ctx.fill(); });
+      }
+      break;
+    default:
+  }
+  // the blob's mottling on top
+  ctx.globalCompositeOperation = 'multiply';
+  ctx.globalAlpha = 0.8;
+  ctx.drawImage(blobSkin().image, 0, 0, W, H);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(2, 1);
+  tex.anisotropy = 4;
+  patternCache.set(key, tex);
+  return tex;
+}
+
+/** How far the back of the body is from its middle at height y (bean coordinates). */
+const backZ = (y) => 0.3 + 0.035 * THREE.MathUtils.clamp((-0.14 - y) / 0.47, 0, 1);
+
+/**
+ * Things worn on the back. They wobble with the jelly body (their materials
+ * use the same uniforms) and some animate: wings flap, the cape flutters,
+ * the jetpack's flames roar when you're in the air, the tail wags.
+ * Returns { group, head (bits that ride on the head), tick(t, speed, air) }.
+ */
+function makeBack(kind, color, mats) {
+  const g = new THREE.Group();
+  const headBits = new THREE.Group();
+  const add = (parent, geo, m, x = 0, y = 0, z = 0) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); parent.add(o); return o; };
+  let tick = () => {};
+  const accent = new THREE.Color(color).offsetHSL(0.5, 0, 0); // the opposite colour
+  switch (kind) {
+    case 1: case 2: case 3: { // wings: angel (feathers), bat (scalloped), fairy (see-through)
+      const wings = [-1, 1].map((s) => {
+        const w = new THREE.Group();
+        w.position.set(s * 0.12, -0.3, backZ(-0.3) + 0.02);
+        if (kind === 1) {
+          const feather = mats.toon('#ffffff');
+          for (let i = 0; i < 5; i++) {
+            const f = add(w, new THREE.SphereGeometry(0.1, 12, 8), feather, s * (0.1 + i * 0.07), 0.1 - i * 0.045, 0.02 + i * 0.01);
+            f.scale.set(1.0, 2.2 - i * 0.25, 0.25);
+            f.rotation.z = -s * (0.5 + i * 0.18);
+            outline(f, 1.08);
+          }
+        } else if (kind === 2) {
+          const sh = new THREE.Shape();
+          sh.moveTo(0, 0); sh.lineTo(0.42, 0.22); sh.quadraticCurveTo(0.36, 0.06, 0.4, -0.06); sh.quadraticCurveTo(0.3, -0.04, 0.26, -0.14); sh.quadraticCurveTo(0.18, -0.08, 0.12, -0.16); sh.quadraticCurveTo(0.08, -0.06, 0, -0.08); sh.closePath();
+          const m = add(w, new THREE.ShapeGeometry(sh), mats.toon('#3a1f4a', { side: THREE.DoubleSide }));
+          m.scale.x = s;
+          for (const [x, y] of [[0.42, 0.22], [0.4, -0.06], [0.26, -0.14], [0.12, -0.16]]) {
+            const bone = add(w, new THREE.CylinderGeometry(0.008, 0.008, Math.hypot(x, y), 5), mats.toon('#1a0f22'), s * x / 2, y / 2, 0.003);
+            bone.rotation.z = Math.atan2(-s * x, y);
+          }
+        } else {
+          const film = mats.basic('#bff6ff', { transparent: true, opacity: 0.45, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending });
+          for (const [y, sx, sy, rz] of [[0.1, 0.2, 0.32, 0.7], [-0.12, 0.13, 0.2, 2.3]]) {
+            const e = add(w, new THREE.CircleGeometry(1, 24), film, s * 0.16, y, 0);
+            e.scale.set(sx, sy, 1);
+            e.rotation.z = -s * rz;
+          }
+        }
+        g.add(w);
+        return w;
+      });
+      const speed = kind === 3 ? 18 : kind === 2 ? 6 : 3;
+      tick = (t, sp, air) => wings.forEach((w, i) => { w.rotation.y = (i ? -1 : 1) * (0.35 + Math.sin(t * (air ? speed * 2.5 : speed)) * (air ? 0.6 : 0.18)); });
+      break;
+    }
+    case 4: { // a cape hanging from the shoulders
+      const geo = new THREE.PlaneGeometry(0.62, 0.78, 6, 8);
+      const pos = geo.attributes.position;
+      for (let i = 0; i < pos.count; i++) { const x = pos.getX(i), y = pos.getY(i); pos.setZ(i, Math.sqrt(Math.max(0, 0.13 - x * x)) + (0.39 - y) * 0.1); pos.setY(i, y - 0.39); } // wraps round the back, flaring out at the hem
+      geo.computeVertexNormals();
+      const cape = new THREE.Group();
+      cape.position.set(0, -0.17, 0);
+      const capeMat = mats.toon('#d4203a', { side: THREE.DoubleSide });
+      add(cape, geo, capeMat);
+      add(g, new THREE.TorusGeometry(0.31, 0.02, 6, 28, Math.PI), mats.toon('#ffcc33'), 0, -0.17, 0).rotation.set(Math.PI / 2, 0, 0); // the collar clasp line
+      g.add(cape);
+      tick = (t, sp, air) => { cape.rotation.x = -(Math.min(1.0, sp * 0.22 + (air ? 0.5 : 0)) + Math.abs(Math.sin(t * 3)) * 0.04); };
+      break;
+    }
+    case 5: { // jetpack: two tanks, nozzles, flames that roar in the air
+      const pack = new THREE.Group();
+      pack.position.set(0, -0.38, backZ(-0.38) + 0.1);
+      rboxIn(pack, 0.3, 0.32, 0.12, mats.toon('#5a6070'), 0, 0, -0.02);
+      const flames = [];
+      for (const s of [-1, 1]) {
+        const tank = add(pack, new THREE.CylinderGeometry(0.075, 0.075, 0.36, 16), mats.toon('#c8ccd8'), s * 0.1, 0, 0.06);
+        outline(tank, 1.08);
+        add(pack, new THREE.SphereGeometry(0.075, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), mats.toon('#e8303a'), s * 0.1, 0.18, 0.06);
+        add(pack, new THREE.CylinderGeometry(0.045, 0.06, 0.07, 12), mats.toon('#3a3a44'), s * 0.1, -0.215, 0.06);
+        const f = add(pack, new THREE.ConeGeometry(0.05, 0.22, 10).rotateX(Math.PI), mats.basic('#ffb347', { transparent: true, opacity: 0.9, toneMapped: false, blending: THREE.AdditiveBlending, depthWrite: false }), s * 0.1, -0.36, 0.06);
+        flames.push(f);
+      }
+      g.add(pack);
+      tick = (t, sp, air) => flames.forEach((f, i) => { const k = air ? 1.6 + Math.sin(t * 40 + i) * 0.4 : 0.35 + Math.sin(t * 25 + i) * 0.1; f.scale.set(1, k, 1); f.position.y = -0.25 - 0.11 * k; });
+      break;
+    }
+    case 6: { // dino spikes down the back of the head and body
+      const spike = mats.toon(accent);
+      const geo = new THREE.ConeGeometry(0.05, 0.12, 4);
+      for (let i = 0; i < 4; i++) { // on the head (they ride on the lid)
+        const a = 0.5 + i * 0.32;
+        const o = add(headBits, geo, spike, 0, MOUTH_Y + 0.15 + Math.cos(a) * 0.3, Math.sin(a) * 0.3);
+        o.rotation.x = a;
+        outline(o, 1.1);
+      }
+      for (let i = 0; i < 5; i++) {
+        const y = -0.2 - i * 0.12;
+        const o = add(g, geo, spike, 0, y, backZ(y) + 0.03);
+        o.rotation.x = Math.PI / 2;
+        o.scale.setScalar(1.15 - i * 0.12);
+        outline(o, 1.1);
+      }
+      break;
+    }
+    case 7: { // a backpack with a front pocket and straps over the shoulders
+      const bag = mats.toon(accent), dark = mats.toon(accent.clone().multiplyScalar(0.6));
+      rboxIn(g, 0.34, 0.38, 0.16, bag, 0, -0.4, backZ(-0.4) + 0.07);
+      rboxIn(g, 0.24, 0.14, 0.06, dark, 0, -0.48, backZ(-0.4) + 0.16);
+      for (const s of [-1, 1]) {
+        const strap = add(g, new THREE.TorusGeometry(0.3, 0.018, 6, 24, Math.PI * 0.75), dark, s * 0.12, -0.3, 0);
+        strap.rotation.set(0, Math.PI / 2, Math.PI * 0.62);
+      }
+      break;
+    }
+    case 8: { // a tail of shrinking balls, wagging
+      const tail = new THREE.Group();
+      tail.position.set(0, -0.72, backZ(-0.61) - 0.02);
+      let parent = tail;
+      const segs = [];
+      const tm = mats.skin;
+      for (let i = 0; i < 6; i++) {
+        const seg = new THREE.Group();
+        seg.position.set(0, i ? 0.02 : 0, i ? 0.075 : 0);
+        add(seg, new THREE.SphereGeometry(0.07 - i * 0.008, 12, 8), tm);
+        parent.add(seg);
+        parent = seg;
+        segs.push(seg);
+      }
+      add(parent, new THREE.ConeGeometry(0.03, 0.08, 8), mats.toon(accent), 0, 0.04, 0.04).rotation.x = 0.8;
+      g.add(tail);
+      tick = (t, sp) => segs.forEach((sg, i) => { sg.rotation.y = Math.sin(t * (5 + sp * 3) - i * 0.6) * 0.22; sg.rotation.x = -0.12; });
+      break;
+    }
+    case 9: { // a turtle shell with a hex pattern and a rim
+      const hex = (() => {
+        const c = document.createElement('canvas'); c.width = c.height = 128;
+        const x2 = c.getContext('2d');
+        x2.fillStyle = '#3f8a3a'; x2.fillRect(0, 0, 128, 128);
+        x2.strokeStyle = '#2a5a26'; x2.lineWidth = 5;
+        for (let r = 0; r < 4; r++) for (let q = 0; q < 4; q++) { const cx = q * 36 + (r % 2) * 18, cy = r * 32; x2.beginPath(); for (let k = 0; k < 6; k++) { const a = (k / 6) * Math.PI * 2; x2.lineTo(cx + Math.cos(a) * 18, cy + Math.sin(a) * 18); } x2.closePath(); x2.stroke(); }
+        const tx = new THREE.CanvasTexture(c); tx.colorSpace = THREE.SRGBColorSpace; return tx;
+      })();
+      const shell = add(g, new THREE.SphereGeometry(0.3, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2), Object.assign(mats.toon('#ffffff', { map: hex }), { userData: { ownMap: true } }), 0, -0.42, backZ(-0.42) - 0.06);
+      shell.rotation.x = Math.PI / 2;
+      shell.scale.set(1, 0.55, 1.2);
+      outline(shell, 1.05);
+      const rim = add(g, new THREE.TorusGeometry(0.3, 0.03, 8, 32), mats.toon('#c8a050'), 0, -0.42, backZ(-0.42) - 0.06);
+      rim.scale.set(1, 1.2, 1);
+      break;
+    }
+    default:
+  }
+  return { group: g, head: headBits, tick };
+}
+function rboxIn(parent, w, h, d, m, x, y, z) {
+  const o = new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 2, Math.min(w, h, d) * 0.3), m);
+  o.position.set(x, y, z);
+  parent.add(o);
+  outline(o, 1.06);
+  return o;
+}
+
+// ---- the winner's gold medal --------------------------------------------------------
+function makeMedal(mats) {
+  const g = new THREE.Group();
+  const ribbonRed = mats.toon('#d4203a'), ribbonBlue = mats.toon('#2a5adf');
+  const gold = mats.toon('#ffcc33', { emissive: '#4a3300' });
+  const front = (y) => -backZ(y) - 0.016 - Math.max(0, -0.26 - y) * 0.12; // just in front of the belly
+  // a V of ribbon from round the neck down to the medal
+  for (const s of [-1, 1]) {
+    const top = new THREE.Vector3(s * 0.15, MOUTH_Y - 0.05, front(MOUTH_Y - 0.05) + 0.04);
+    const bottom = new THREE.Vector3(s * 0.025, MOUTH_Y - 0.27, front(MOUTH_Y - 0.27));
+    const len = top.distanceTo(bottom);
+    const strip = new THREE.Mesh(new THREE.BoxGeometry(0.055, len, 0.008), s < 0 ? ribbonRed : ribbonBlue);
+    strip.position.copy(top).add(bottom).multiplyScalar(0.5);
+    strip.quaternion.setFromUnitVectors(UP, top.clone().sub(bottom).normalize());
+    g.add(strip);
+  }
+  // the medal swings from where the ribbons meet
+  const swing = new THREE.Group();
+  swing.position.set(0, MOUTH_Y - 0.28, front(MOUTH_Y - 0.28) - 0.012);
+  const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.022, 28), gold);
+  disc.rotation.x = Math.PI / 2;
+  disc.position.set(0, -0.08, -0.03);
+  outline(disc, 1.08);
+  swing.add(disc);
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(0.08, 0.01, 6, 28), mats.toon('#e0a020', { emissive: '#3a2600' }));
+  rim.position.set(0, -0.08, -0.03);
+  swing.add(rim);
+  const star = new THREE.Mesh(new THREE.ExtrudeGeometry(starShape(0.045), { depth: 0.008, bevelEnabled: false }), mats.toon('#fff2a0', { emissive: '#6a5000' }));
+  star.rotation.y = Math.PI;
+  star.position.set(0, -0.08, -0.042);
+  swing.add(star);
+  // a glint that slides across now and then
+  const glint = new THREE.Sprite(new THREE.SpriteMaterial({ map: softShadow(), color: '#fff6c0', transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
+  glint.scale.setScalar(0.12);
+  glint.position.set(0, -0.08, -0.06);
+  swing.add(glint);
+  g.add(swing);
+  return {
+    group: g,
+    tick(t, jig) {
+      swing.rotation.z = -jig.x * 2.5 + Math.sin(t * 2.2) * 0.04;
+      swing.rotation.x = -jig.z * 2.5;
+      const k = (t % 3.2) / 3.2;
+      glint.material.opacity = k < 0.15 ? Math.sin((k / 0.15) * Math.PI) * 0.9 : 0;
+      glint.position.x = -0.05 + (k / 0.15) * 0.1;
+    },
+  };
+}
+
 /** Stretch a capsule from point b (its +y end) to point a. */
 const _ld = new THREE.Vector3();
 function limb(mesh, a, b, nominal) {
@@ -414,6 +697,7 @@ export class Avatar {
     this.seated = false; // sitting in a theatre seat (the premiere)
     this.hasPopcorn = false;
     this.loser = false; // wearing the Biggest Loser T-shirt
+    this.winner = false; // wearing the gold medal
     this.popcornGone = false;
     this.popcorn = makePopcorn();
     this.popcorn.scale.setScalar(1.35);
@@ -437,7 +721,7 @@ export class Avatar {
 
   /** (Re)build the character from the player's look: colour, hat, eyes, body, extra. */
   applyLook(player) {
-    const key = `${player.color}|${player.look}|${player.eyes || 0}|${player.body || 0}|${player.extra || 0}`;
+    const key = `${player.color}|${player.look}|${player.eyes || 0}|${player.body || 0}|${player.extra || 0}|${player.skin || 0}|${player.back || 0}`;
     if (key === this.lookKey) return;
     this.lookKey = key;
     this.wattle = null;
@@ -445,11 +729,12 @@ export class Avatar {
     if (this.vis) {
       this.bean.remove(this.vis);
       for (const m of [...this.legs, ...this.shoes, ...this.limbs.flatMap((l) => [l.upper, l.fore, l.hand])]) this.group.remove(m);
-      this.ownMats.forEach((m) => m.dispose());
+      this.ownMats.forEach((m) => { if (m.userData.ownMap) m.map.dispose(); m.dispose(); });
     }
     const U = this.blobU;
-    const skin = blobToon(player.color, U);
-    const skinDark = blobToon(tint(player.color, 0.82), U);
+    const pattern = player.skin || 0;
+    const skin = pattern ? blobToon('#ffffff', U, { map: patternTexture(pattern, player.color) }) : blobToon(player.color, U);
+    const skinDark = pattern ? blobToon(tint('#ffffff', 0.82), U, { map: patternTexture(pattern, player.color) }) : blobToon(tint(player.color, 0.82), U);
     const bellyMat = blobify(toon(new THREE.Color(player.color).lerp(new THREE.Color('#ffffff'), 0.3), { alphaMap: bellyMask(), alphaTest: 0.5 }), U);
     const browMat = toon(tint(player.color, 0.35));
     curOutline = blobify(OUTLINE.clone(), U);
@@ -688,7 +973,18 @@ export class Avatar {
       this.group.add(sh);
       return sh;
     });
+    // worn on the back, and the winner's medal (both wobble with the body)
+    const own = (m) => { this.ownMats.push(m); return m; };
+    const mats = { toon: (c, extra) => own(blobify(toon(c, extra), U)), basic: (c, extra) => own(blobify(new THREE.MeshBasicMaterial({ color: c, ...extra }), U)), skin };
+    curOutline = this.ownMats[4];
+    this.back = makeBack(player.back || 0, player.color, mats);
+    vis.add(this.back.group);
+    lid.add(this.back.head);
+    this.medal = makeMedal(mats);
+    vis.add(this.medal.group);
+    curOutline = null;
     this.setLoser(this.loser);
+    this.setWinner(this.winner);
     // the character casts a real shadow (its outlines don't)
     for (const root of [vis, ...this.legs, ...this.shoes, ...this.limbs.flatMap((l) => [l.upper, l.fore, l.hand])]) {
       root.traverse((o) => { if (o.isMesh && o.material.isMeshToonMaterial) o.castShadow = true; });
@@ -696,6 +992,12 @@ export class Avatar {
   }
 
   /** Put the Biggest Loser T-shirt on (or take it off). */
+  /** Hang the gold medal round their neck (or take it off). */
+  setWinner(on) {
+    this.winner = !!on;
+    if (this.medal) this.medal.group.visible = this.winner;
+  }
+
   setLoser(on) {
     this.loser = !!on;
     for (const m of this.shirtParts || []) m.visible = this.loser;
@@ -848,6 +1150,8 @@ export class Avatar {
       }
     }
     this.placeArms(dt, k, beanY, yaw, speed, airborne, holding);
+    this.back.tick(this.t, speed, airborne);
+    if (this.winner) this.medal.tick(this.t, this.jig);
 
     // voice level -> mouth + ring
     let level = 0;

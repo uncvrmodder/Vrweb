@@ -729,7 +729,7 @@ export class Game {
   computeUiKey() {
     const s = this.state;
     let k = `${s.phase}|${s.hostId}|${s.clipId}|${s.recordings.size}|${this.voiceMuted}|${this.controls.gorilla}|${s.mapId}|${s.maxPlayers}|${this.booth.role}|${this.booth.mode}|${this.booth.error}|${this.booth.take?.score}|${this.clipSound}|${this.fx}`;
-    s.players.forEach((p, id) => { k += `|${id}:${p.name}:${p.submitted}:${p.vr}:${p.booth}:${p.vote}:${p.color}:${p.look}:${p.eyes}:${p.body}:${p.extra}`; });
+    s.players.forEach((p, id) => { k += `|${id}:${p.name}:${p.submitted}:${p.vr}:${p.booth}:${p.vote}:${p.color}:${p.look}:${p.eyes}:${p.body}:${p.extra}:${p.skin}:${p.back}`; });
     s.cast.forEach((id, role) => { k += `|${role}=${id}`; });
     s.recordings.forEach((r, role) => { k += `|${role}:${r.score}`; });
     if (this.local) k += `|${Math.ceil(this.localTime() - this.local.part.start)}`;
@@ -742,9 +742,13 @@ export class Game {
    * lowest average score (a role they never kept a take for counts as 0).
    * Needs at least two people in the cast.
    */
-  loserId() {
+  loserId() { return this.roundEnds()[1]; }
+  /** The round's winner (highest average score): they get a gold medal. */
+  winnerId() { return this.roundEnds()[0]; }
+  /** [winner, loser] of the round, or nulls (needs two people in the cast, and a clear winner). */
+  roundEnds() {
     const s = this.state;
-    if (!['results', 'premiere', 'wrap'].includes(s.phase)) return null;
+    if (!['results', 'premiere', 'wrap'].includes(s.phase)) return [null, null];
     const totals = new Map();
     s.cast.forEach((id, role) => {
       if (!s.players.has(id)) return;
@@ -753,10 +757,13 @@ export class Game {
       t[1]++;
       totals.set(id, t);
     });
-    if (totals.size < 2) return null;
-    let worst = null, low = Infinity;
-    for (const [id, [sum, n]] of totals) if (sum / n < low) { low = sum / n; worst = id; }
-    return worst;
+    if (totals.size < 2) return [null, null];
+    let worst = null, low = Infinity, best = null, high = -Infinity;
+    for (const [id, [sum, n]] of totals) {
+      if (sum / n < low) { low = sum / n; worst = id; }
+      if (sum / n > high) { high = sum / n; best = id; }
+    }
+    return [high > low ? best : null, worst];
   }
 
   syncAvatars(dt) {
@@ -769,6 +776,16 @@ export class Game {
       }
     }
     this.mannequin?.setLoser(loser === this.myId);
+    const winner = this.winnerId();
+    if (winner !== this.lastWinner) {
+      this.lastWinner = winner;
+      if (winner) {
+        const name = this.state.players.get(winner)?.name || 'Someone';
+        this.hud.toast(winner === this.myId ? '🥇 You WON tonight! Here’s your gold medal (check the dressing-room mirror).' : `🥇 ${name} WINS tonight and gets the gold medal!`, 6000);
+        this.audio.sfx(this.audio.sound('fanfare'), 0.35);
+      }
+    }
+    this.mannequin?.setWinner(winner === this.myId);
     const ids = [];
     const talking = this.talkingNow();
     const timed = this.state.phase === 'record' || this.state.phase === 'premiere';
@@ -783,8 +800,9 @@ export class Game {
         const pending = this.pendingStreams?.get(id);
         if (pending) { a.attachVoice(pending); this.pendingStreams.delete(id); }
       }
-      a.update(p, p.booth ? '🔴' : id === this.state.hostId ? '👑' : '');
+      a.update(p, [p.booth ? '🔴' : id === this.state.hostId ? '👑' : '', id === winner ? '🥇' : ''].join(''));
       if (a.loser !== (id === loser)) a.setLoser(id === loser);
+      if (a.winner !== (id === winner)) a.setWinner(id === winner);
       // Muted in game whenever talking isn't allowed, whatever their client does.
       const talk = this.canTalk(id);
       a.setVoiceVolume(talk ? 1 : 0);
@@ -1046,10 +1064,10 @@ export class Game {
   /** My current look (from the server's copy of me). */
   myLook() {
     const p = this.me;
-    return p ? { color: p.color, look: p.look, eyes: p.eyes, body: p.body, extra: p.extra } : null;
+    return p ? { color: p.color, look: p.look, eyes: p.eyes, body: p.body, extra: p.extra, skin: p.skin, back: p.back } : null;
   }
 
-  /** A dressing-room button: 'color:#hex', 'look:3', 'eyes:1', 'body:2', 'extra:4' or 'random'. */
+  /** A dressing-room button: 'color:#hex', 'look:3', 'eyes:1', 'body:2', 'extra:4', 'skin:2', 'back:5' or 'random'. */
   customize(arg) {
     // build on the look we last asked for, not the server's copy, so quick
     // clicks don't undo each other while the server catches up
@@ -1085,7 +1103,7 @@ export class Game {
     const server = this.myLook();
     if (!server) return;
     const p = this.pendingLook;
-    if (p && ['color', 'look', 'eyes', 'body', 'extra'].every((k) => p[k] === server[k])) this.pendingLook = null;
+    if (p && ['color', 'look', 'eyes', 'body', 'extra', 'skin', 'back'].every((k) => p[k] === server[k])) this.pendingLook = null;
     const look = this.pendingLook || server; // show your change straight away
     const m = DRESSING.mannequin;
     const fake = { ...look, name: 'You', gorilla: false, hands: false, x: m.x, y: 1.62, z: m.z, yaw: t * 0.6, pitch: 0 };

@@ -70,3 +70,15 @@ test('every hat and extra is a valid look, and the menu shows "No hat" last', as
   assert.equal(HAT_ORDER.at(-1), NO_HAT);
   assert.ok(HATS.includes('Wizard hat') && EXTRAS.includes('Eye patch') && EXTRAS.includes('Chicken'));
 });
+
+test('skin patterns and back items are valid looks', async () => {
+  const { cleanLook, randomLook, SKINS, BACKS } = await import('../shared/looks.js');
+  const l = cleanLook({ skin: SKINS.length - 1, back: BACKS.length - 1 });
+  assert.equal(l.skin, SKINS.length - 1);
+  assert.equal(l.back, BACKS.length - 1);
+  assert.deepEqual([cleanLook({ skin: SKINS.length, back: -1 }).skin, cleanLook({ back: 99 }).back], [0, 0], 'out of range falls back');
+  assert.deepEqual([cleanLook({}).skin, cleanLook({}).back], [0, 0], 'old saved looks get plain skin, nothing on the back');
+  const r = randomLook();
+  assert.ok(r.skin < SKINS.length && r.back < BACKS.length);
+  assert.ok(SKINS.includes('Galaxy') && BACKS.includes('Jetpack') && BACKS.includes('Turtle shell'));
+});

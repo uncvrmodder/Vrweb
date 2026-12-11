@@ -194,10 +194,10 @@ test('dressing room looks and the host’s map pick sync to everyone', async () 
   await until(() => host.state.players?.size === 2);
   assert.equal(host.state.mapId, 'studio');
 
-  guest.send('customize', { color: '#3b6cff', look: 2, eyes: 2, body: 1, extra: 5 });
+  guest.send('customize', { color: '#3b6cff', look: 2, eyes: 2, body: 1, extra: 5, skin: 4, back: 5 });
   await until(() => host.state.players.get(guest.sessionId).extra === 5);
   const gp = host.state.players.get(guest.sessionId);
-  assert.deepEqual([gp.color, gp.look, gp.eyes, gp.body, gp.extra], ['#3b6cff', 2, 2, 1, 5]);
+  assert.deepEqual([gp.color, gp.look, gp.eyes, gp.body, gp.extra, gp.skin, gp.back], ['#3b6cff', 2, 2, 1, 5, 4, 5]);
   guest.send('customize', { color: 'red; evil', look: 99, eyes: -1 }); // junk is ignored or clamped
   await wait(150);
   assert.equal(host.state.players.get(guest.sessionId).color, '#3b6cff');

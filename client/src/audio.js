@@ -298,4 +298,22 @@ function squish(rate, ctx) {
   });
 }
 
-const SOUNDS = { lightsOff: breaker(false), lightsOn: breaker(true), crunch, boing, squish };
+/** A short winner's fanfare: three bright rising notes and a held chord. */
+function fanfare(rate, ctx) {
+  const notes = [[0, 0.12, [523]], [0.13, 0.12, [659]], [0.26, 0.12, [784]], [0.4, 0.7, [523, 659, 784, 1047]]];
+  return makeBuffer(ctx, rate, 1.2, (d, r, n) => {
+    for (let i = 0; i < n; i++) {
+      const t = i / r;
+      let v = 0;
+      for (const [start, len, fs] of notes) {
+        const u = t - start;
+        if (u < 0 || u > len + 0.25) continue;
+        const env = Math.min(1, u / 0.01) * (u < len ? 1 : Math.exp(-(u - len) / 0.08));
+        for (const f of fs) v += (Math.sin(2 * Math.PI * f * u) + 0.4 * Math.sin(4 * Math.PI * f * u) + 0.2 * Math.sin(6 * Math.PI * f * u)) * env / fs.length;
+      }
+      d[i] = v;
+    }
+  });
+}
+
+const SOUNDS = { lightsOff: breaker(false), lightsOn: breaker(true), crunch, boing, squish, fanfare };
